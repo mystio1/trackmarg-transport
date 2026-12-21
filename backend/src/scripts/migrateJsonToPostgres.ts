@@ -41,7 +41,7 @@ interface LegacyTrip {
   driverCode?: string; date?: string; pickupLocation?: string; dropLocation?: string;
   amount?: number; advanceAmount?: number; isPaid?: boolean; paidAmount?: number;
   paymentMode?: string; paymentNote?: string; paidAt?: string; vehicleType?: string; vehicleNumber?: string;
-  materialType?: string; note?: string; status?: string; rejectionReason?: string; submittedAt?: string;
+  materialType?: string; status?: string; rejectionReason?: string; submittedAt?: string;
   updatedAt?: string; approvedAt?: string; approvedBy?: string;
 }
 interface LegacyVehicleDocument {
@@ -194,7 +194,6 @@ export function buildMigrationPlan(db: LegacyDb): MigrationPlan {
       paidAmount: toNum(t.paidAmount), paymentMode: t.paymentMode || '', paymentNote: t.paymentNote || '',
       paidAt: t.paidAt ? toDate(t.paidAt) : null,
       vehicleType: t.vehicleType || '', vehicleNumber: t.vehicleNumber || '', materialType: t.materialType || '',
-      note: t.note || '',
       status: (t.status as 'pending' | 'approved' | 'rejected') || 'approved',
       rejectionReason: t.rejectionReason || '',
       submittedAt: toDate(t.submittedAt), updatedAt: toDate(t.updatedAt, toDate(t.submittedAt)),

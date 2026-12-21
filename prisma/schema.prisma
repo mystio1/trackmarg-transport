@@ -278,10 +278,6 @@ model Trip {
   vehicleType     String
   vehicleNumber   String     @default("")
   materialType    String     @default("")
-  // Internal free-text note attached when the trip is added, by the admin or the submitting
-  // driver. Visible to the admin and the driver only — deliberately never copied onto
-  // BillTripLine/bill PDFs, so it can't leak to the customer.
-  note            String     @default("")
   status          TripStatus @default(pending)
   rejectionReason String     @default("")
   submittedAt     DateTime   @default(now())

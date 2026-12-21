@@ -110,7 +110,6 @@ export function serializeTrip(trip: Trip, groupCode: string) {
     vehicleType: trip.vehicleType,
     vehicleNumber: trip.vehicleNumber,
     materialType: trip.materialType,
-    note: trip.note || undefined,
     status: trip.status,
     rejectionReason: trip.rejectionReason,
     submittedAt: trip.submittedAt.toISOString(),

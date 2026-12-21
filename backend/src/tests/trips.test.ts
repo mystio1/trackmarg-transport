@@ -26,13 +26,10 @@ describe('Trip lifecycle', () => {
         pickupLocation: 'Pune',
         dropLocation: 'Nagpur',
         vehicleType: 'Truck',
-        materialType: 'Steel',
-        note: 'Fragile load',
         amount: 8000,
       });
     expect(res.status).toBe(201);
     expect(res.body.trip.status).toBe('pending');
-    expect(res.body.trip.note).toBe('Fragile load');
     tripId = res.body.trip.id;
   });
 
@@ -40,10 +37,9 @@ describe('Trip lifecycle', () => {
     const res = await request(app)
       .patch(`/api/trips/${tripId}`)
       .set('Authorization', `Bearer ${driver.token}`)
-      .send({ amount: 9000, note: 'Fragile load - handle with care' });
+      .send({ amount: 9000 });
     expect(res.status).toBe(200);
     expect(res.body.trip.amount).toBe(9000);
-    expect(res.body.trip.note).toBe('Fragile load - handle with care');
   });
 
   it('admin approves the trip', async () => {

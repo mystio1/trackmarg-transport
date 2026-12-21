@@ -108,7 +108,6 @@ tripsRouter.post('/', async (req, res, next) => {
       vehicleType: String(body.vehicleType || '').trim(),
       vehicleNumber: String(body.vehicleNumber || '').trim(),
       materialType: String(body.materialType || '').trim(),
-      note: String(body.note || '').trim(),
       status: isAdmin ? 'approved' : 'pending',
       approvedById: isAdmin ? req.auth!.user.id : null,
       clientRequestId: body.clientRequestId ? String(body.clientRequestId).trim() : null,

@@ -1,2 +1,0 @@
--- AlterTable
-ALTER TABLE "Trip" ADD COLUMN "note" TEXT NOT NULL DEFAULT '';
