@@ -50,6 +50,7 @@ export interface CreateTripInput {
   vehicleType: string;
   vehicleNumber?: string;
   materialType?: string;
+  note?: string;
   status: TripStatus;
   approvedById?: string | null;
   clientRequestId?: string | null;
@@ -92,6 +93,7 @@ export async function create(
     vehicleType: data.vehicleType,
     vehicleNumber: data.vehicleNumber || '',
     materialType: data.materialType || '',
+    note: data.note || '',
     status: data.status,
     submittedAt: now,
     approvedAt: data.status === 'approved' ? now : null,
@@ -121,7 +123,7 @@ export async function create(
 const ADMIN_ONLY_STRING_FIELDS = ['customerId', 'paymentMode', 'paymentNote'] as const;
 const SHARED_STRING_FIELDS = [
   'customerName', 'customerPhone', 'customerAddress',
-  'pickupLocation', 'dropLocation', 'vehicleType', 'vehicleNumber', 'materialType',
+  'pickupLocation', 'dropLocation', 'vehicleType', 'vehicleNumber', 'materialType', 'note',
 ] as const;
 
 // Generic edit — mirrors server.mjs's PATCH /api/trips/:id field-by-field, with the driver/admin

@@ -665,6 +665,11 @@ const DriverDetails = () => {
                           Material: {trip.materialType}
                         </Typography>
                       )}
+                      {trip.note && (
+                        <Typography variant="body2" sx={{ color: 'text.secondary' }}>
+                          Note: {trip.note}
+                        </Typography>
+                      )}
                       {typeof trip.advanceAmount === 'number' && trip.advanceAmount > 0 && (
                         <Typography variant="body2" sx={{ color: 'text.secondary' }}>
                           Advance: {fmt(trip.advanceAmount)}
@@ -750,6 +755,12 @@ const DriverDetails = () => {
                 <Typography variant="caption" sx={{ color: 'text.secondary' }}>Material</Typography>
                 <Typography variant="body1">{selectedTrip.materialType || 'Not specified'}</Typography>
               </Grid>
+              {selectedTrip.note && (
+                <Grid item xs={12}>
+                  <Typography variant="caption" sx={{ color: 'text.secondary' }}>Note</Typography>
+                  <Typography variant="body1">{selectedTrip.note}</Typography>
+                </Grid>
+              )}
               <Grid item xs={12} sm={4}>
                 <Typography variant="caption" sx={{ color: 'text.secondary' }}>Amount</Typography>
                 <Typography variant="body1" sx={{ fontWeight: 700 }}>{fmt(Number(selectedTrip.amount || 0))}</Typography>

@@ -1432,6 +1432,7 @@ async function handleApi(req, res) {
         vehicleType: String(t?.vehicleType || '').trim(),
         vehicleNumber: String(t?.vehicleNumber || '').trim(),
         materialType: String(t?.materialType || '').trim(),
+        note: String(t?.note || '').trim(),
         status: t?.status || 'approved',
         rejectionReason: String(t?.rejectionReason || '').trim(),
         submittedAt: t?.submittedAt || now(), updatedAt: now(),
@@ -1680,6 +1681,7 @@ async function handleApi(req, res) {
       vehicleType: String(body.vehicleType || '').trim(),
       vehicleNumber: String(body.vehicleNumber || '').trim(),
       materialType: String(body.materialType || '').trim(),
+      note: String(body.note || '').trim(),
       status: isAdmin ? 'approved' : 'pending',
       rejectionReason: '',
       submittedAt: now(), updatedAt: now(),
@@ -1724,11 +1726,11 @@ async function handleApi(req, res) {
       ? [
           'customerId', 'customerName', 'customerPhone', 'customerAddress',
           'date', 'pickupLocation', 'dropLocation', 'vehicleType', 'vehicleNumber',
-          'materialType', 'isPaid', 'paymentMode', 'paymentNote',
+          'materialType', 'note', 'isPaid', 'paymentMode', 'paymentNote',
         ]
       : [
           'customerName', 'customerPhone', 'customerAddress',
-          'date', 'pickupLocation', 'dropLocation', 'vehicleType', 'vehicleNumber', 'materialType',
+          'date', 'pickupLocation', 'dropLocation', 'vehicleType', 'vehicleNumber', 'materialType', 'note',
         ];
     const wasPaid = trip.isPaid;
     for (const key of editable) {

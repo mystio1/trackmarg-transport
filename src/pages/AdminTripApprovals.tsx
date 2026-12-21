@@ -32,6 +32,7 @@ type EditableKey =
   | 'vehicleType'
   | 'vehicleNumber'
   | 'materialType'
+  | 'note'
   | 'amount'
   | 'advanceAmount';
 
@@ -54,6 +55,7 @@ const AdminTripApprovals = () => {
     vehicleType: '',
     vehicleNumber: '',
     materialType: '',
+    note: '',
     amount: '',
     advanceAmount: '',
   });
@@ -77,6 +79,7 @@ const AdminTripApprovals = () => {
       vehicleType: trip.vehicleType || '',
       vehicleNumber: trip.vehicleNumber || '',
       materialType: trip.materialType || '',
+      note: trip.note || '',
       amount: String(trip.amount || ''),
       advanceAmount: String(trip.advanceAmount || ''),
     });
@@ -207,6 +210,11 @@ const AdminTripApprovals = () => {
                     {trip.materialType && (
                       <Typography variant="body2" sx={{ color: 'text.secondary' }}>
                         Material: {trip.materialType}
+                      </Typography>
+                    )}
+                    {trip.note && (
+                      <Typography variant="body2" sx={{ color: 'text.secondary', mt: 0.5 }}>
+                        Note: {trip.note}
                       </Typography>
                     )}
                   </Box>
@@ -343,6 +351,9 @@ const AdminTripApprovals = () => {
             </Grid>
             <Grid item xs={12} sm={6}>
               <TextField label="Material Type" value={editForm.materialType} onChange={event => setEditForm(prev => ({ ...prev, materialType: event.target.value }))} fullWidth />
+            </Grid>
+            <Grid item xs={12}>
+              <TextField label="Note" value={editForm.note} onChange={event => setEditForm(prev => ({ ...prev, note: event.target.value }))} fullWidth multiline rows={2} />
             </Grid>
             <Grid item xs={12} sm={3}>
               <TextField label="Amount" type="number" value={editForm.amount} onChange={event => setEditForm(prev => ({ ...prev, amount: event.target.value }))} fullWidth InputProps={{ startAdornment: <InputAdornment position="start">₹</InputAdornment> }} />

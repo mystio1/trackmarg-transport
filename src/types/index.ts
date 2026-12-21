@@ -176,6 +176,9 @@ export interface Trip {
   vehicleType: string;
   vehicleNumber?: string;
   materialType?: string;
+  // Internal free-text note attached when the trip is added (by the admin or the submitting
+  // driver). Visible to the admin and the driver only — never rendered on a generated bill.
+  note?: string;
   status?: TripStatus;
   rejectionReason?: string;
   submittedAt?: string;

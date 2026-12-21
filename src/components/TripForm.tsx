@@ -65,6 +65,7 @@ const TripForm: React.FC<TripFormProps> = ({ customerId, onTripAdded }) => {
     vehicleType: '',
     vehicleNumber: '',
     materialType: '',
+    note: '',
     advanceAmount: 0,
     amount: 0,
     isPaid: false,
@@ -181,6 +182,7 @@ const TripForm: React.FC<TripFormProps> = ({ customerId, onTripAdded }) => {
         vehicleType: '',
         vehicleNumber: '',
         materialType: '',
+        note: '',
         advanceAmount: 0,
         amount: 0,
         isPaid: false,
@@ -306,6 +308,21 @@ const TripForm: React.FC<TripFormProps> = ({ customerId, onTripAdded }) => {
               value={tripData.materialType || ''}
               onChange={handleInputChange}
               variant="outlined"
+            />
+          </Grid>
+
+          <Grid item xs={12}>
+            <TextField
+              fullWidth
+              label="Note (Optional)"
+              name="note"
+              value={tripData.note || ''}
+              onChange={handleInputChange}
+              variant="outlined"
+              multiline
+              rows={2}
+              placeholder="e.g. Half load, customer will pay later…"
+              helperText="Visible to you and the driver only — never printed on a bill."
             />
           </Grid>
 

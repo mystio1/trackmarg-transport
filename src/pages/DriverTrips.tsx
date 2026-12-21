@@ -46,6 +46,7 @@ type EditForm = {
   vehicleType: string;
   vehicleNumber: string;
   materialType: string;
+  note: string;
   amount: string;
 };
 
@@ -76,6 +77,7 @@ const DriverTrips = () => {
       vehicleType: trip.vehicleType || '',
       vehicleNumber: trip.vehicleNumber || '',
       materialType: trip.materialType || '',
+      note: trip.note || '',
       amount: String(trip.amount || ''),
     });
     setEditError('');
@@ -183,6 +185,11 @@ const DriverTrips = () => {
                           <Typography variant="body2" sx={{ color: 'text.secondary' }}>
                             {new Date(trip.date).toLocaleDateString('en-IN')} | {trip.pickupLocation} to {trip.dropLocation}
                           </Typography>
+                          {trip.note && (
+                            <Typography variant="body2" sx={{ color: 'text.secondary', mt: 0.5 }}>
+                              Note: {trip.note}
+                            </Typography>
+                          )}
                           {trip.rejectionReason && (
                             <Typography variant="body2" sx={{ color: '#F6465D', mt: 0.5 }}>
                               Reason: {trip.rejectionReason}
@@ -260,6 +267,9 @@ const DriverTrips = () => {
               </Grid>
               <Grid item xs={12} sm={6}>
                 <TextField label="Material Type" value={editForm.materialType} onChange={e => updateEditField('materialType', e.target.value)} fullWidth />
+              </Grid>
+              <Grid item xs={12}>
+                <TextField label="Note" value={editForm.note} onChange={e => updateEditField('note', e.target.value)} fullWidth multiline rows={2} helperText="Visible to you and the admin only." />
               </Grid>
               <Grid item xs={12} sm={6}>
                 <TextField

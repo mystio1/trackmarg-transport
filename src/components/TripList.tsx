@@ -52,6 +52,7 @@ type EditForm = {
   vehicleType: string;
   vehicleNumber: string;
   materialType: string;
+  note: string;
   amount: string;
   advanceAmount: string;
 };
@@ -139,6 +140,7 @@ const TripList = ({ trips, customerName, customerAdvanceBalance = 0, onUpdatePay
       vehicleType: trip.vehicleType || '',
       vehicleNumber: trip.vehicleNumber || '',
       materialType: trip.materialType || '',
+      note: trip.note || '',
       amount: String(trip.amount ?? ''),
       advanceAmount: String(trip.advanceAmount ?? 0),
     });
@@ -159,6 +161,7 @@ const TripList = ({ trips, customerName, customerAdvanceBalance = 0, onUpdatePay
         vehicleType: editForm.vehicleType.trim(),
         vehicleNumber: editForm.vehicleNumber.trim(),
         materialType: editForm.materialType.trim(),
+        note: editForm.note.trim(),
         amount: Number(editForm.amount) || 0,
         advanceAmount: Number(editForm.advanceAmount) || 0,
       });
@@ -315,6 +318,11 @@ const TripList = ({ trips, customerName, customerAdvanceBalance = 0, onUpdatePay
                             {trip.paidAmount ? `${trip.advanceAmount ? '  ·  ' : ''}Paid so far: ₹${trip.paidAmount.toFixed(2)}` : ''}
                           </Typography>
                         ) : null}
+                        {trip.note && (
+                          <Typography variant="body2" sx={{ color: 'text.secondary', mt: 0.5, fontSize: '0.8rem' }}>
+                            Note: {trip.note}
+                          </Typography>
+                        )}
                         {trip.paymentNote && (
                           <Typography variant="body2" sx={{ color: 'text.secondary', fontStyle: 'italic', mt: 0.5, fontSize: '0.8rem' }}>
                             Note: {trip.paymentNote}
@@ -367,6 +375,9 @@ const TripList = ({ trips, customerName, customerAdvanceBalance = 0, onUpdatePay
               </Grid>
               <Grid item xs={12} sm={6}>
                 <TextField label="Material Type" value={editForm.materialType} onChange={e => updateEditField('materialType', e.target.value)} fullWidth />
+              </Grid>
+              <Grid item xs={12}>
+                <TextField label="Note" value={editForm.note} onChange={e => updateEditField('note', e.target.value)} fullWidth multiline rows={2} />
               </Grid>
               <Grid item xs={12} sm={6}>
                 <TextField
@@ -519,6 +530,12 @@ const TripList = ({ trips, customerName, customerAdvanceBalance = 0, onUpdatePay
                 <Typography variant="caption" sx={{ color: 'text.secondary' }}>Material</Typography>
                 <Typography variant="body1">{selectedTrip.materialType || 'Not specified'}</Typography>
               </Grid>
+              {selectedTrip.note && (
+                <Grid item xs={12}>
+                  <Typography variant="caption" sx={{ color: 'text.secondary' }}>Note</Typography>
+                  <Typography variant="body1">{selectedTrip.note}</Typography>
+                </Grid>
+              )}
               <Grid item xs={12} sm={4}>
                 <Typography variant="caption" sx={{ color: 'text.secondary' }}>Amount</Typography>
                 <Typography variant="body1" sx={{ fontWeight: 700 }}>₹{Number(selectedTrip.amount || 0).toFixed(2)}</Typography>

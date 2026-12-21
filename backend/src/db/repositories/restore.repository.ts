@@ -31,6 +31,7 @@ interface BackupTrip {
   vehicleType?: string;
   vehicleNumber?: string;
   materialType?: string;
+  note?: string;
   status?: string;
   rejectionReason?: string;
   submittedAt?: string;
@@ -89,6 +90,7 @@ export async function importBackup(
         vehicleType: String(t?.vehicleType || '').trim(),
         vehicleNumber: String(t?.vehicleNumber || '').trim(),
         materialType: String(t?.materialType || '').trim(),
+        note: String(t?.note || '').trim(),
         status: (t?.status as 'pending' | 'approved' | 'rejected') || 'approved',
         rejectionReason: String(t?.rejectionReason || '').trim(),
         submittedAt: t?.submittedAt ? new Date(t.submittedAt) : new Date(),

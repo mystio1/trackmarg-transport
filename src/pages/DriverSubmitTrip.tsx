@@ -37,6 +37,7 @@ const defaultTripFields = (vehicleNumber = '') => ({
   vehicleType: '',
   vehicleNumber,
   materialType: '',
+  note: '',
   amount: '',
   advanceAmount: '',
   isPaid: false,
@@ -98,6 +99,7 @@ const DriverSubmitTrip = () => {
         vehicleType: tripFields.vehicleType.trim(),
         vehicleNumber: tripFields.vehicleNumber.trim(),
         materialType: tripFields.materialType.trim(),
+        note: tripFields.note.trim(),
         amount: Number(tripFields.amount) || 0,
         advanceAmount: Number(tripFields.advanceAmount || 0),
         isPaid: tripFields.isPaid,
@@ -207,6 +209,18 @@ const DriverSubmitTrip = () => {
                 label="Material Type (Optional)"
                 value={tripFields.materialType}
                 onChange={e => updateField('materialType', e.target.value)}
+              />
+            </Grid>
+            <Grid item xs={12}>
+              <TextField
+                fullWidth
+                label="Note (Optional)"
+                value={tripFields.note}
+                onChange={e => updateField('note', e.target.value)}
+                multiline
+                rows={2}
+                placeholder="e.g. Half load, customer will pay later…"
+                helperText="Visible to you and the admin only — never printed on a bill."
               />
             </Grid>
             <Grid item xs={12} sm={6}>
