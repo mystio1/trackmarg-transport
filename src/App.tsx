@@ -22,6 +22,7 @@ import AllTrips from './pages/AllTrips';
 import AddTrip from './pages/AddTrip';
 import MyBills from './pages/MyBills';
 import DocumentReminders from './pages/DocumentReminders';
+import ReminderActivity from './pages/ReminderActivity';
 import VehicleList from './pages/VehicleList';
 import VehicleDetails from './pages/VehicleDetails';
 import SupportConsole from './pages/SupportConsole';
@@ -306,6 +307,7 @@ const ClientApp = () => {
                 <Route path="/add-trip" element={<AddTrip />} />
                 <Route path="/my-bills" element={<MyBills />} />
                 <Route path="/document-reminders" element={<DocumentReminders />} />
+                <Route path="/reminders" element={<ReminderActivity />} />
                 <Route path="/settings" element={<BrandingSettings />} />
                 {/* Unmatched paths (stale bookmark, driver-only route, typo) fall back home
                     instead of rendering a blank page. */}

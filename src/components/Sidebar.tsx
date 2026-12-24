@@ -10,7 +10,7 @@ import {
   Divider,
   useTheme,
 } from '@mui/material';
-import { Dashboard, People, AssignmentTurnedIn, Send, Settings, LocalShipping, AddCircle, ReceiptLong, EventNote, Garage } from '@mui/icons-material';
+import { Dashboard, People, AssignmentTurnedIn, Send, Settings, LocalShipping, AddCircle, ReceiptLong, EventNote, Garage, Sms } from '@mui/icons-material';
 import { useLocation, useNavigate } from 'react-router-dom';
 import { useAppContext } from '../context/AppContext';
 
@@ -48,6 +48,7 @@ const Sidebar = ({ mobileOpen, handleDrawerToggle }: SidebarProps) => {
             icon: <EventNote />,
             path: '/document-reminders',
           },
+          { text: 'Reminder Activity', icon: <Sms />, path: '/reminders' },
           { text: 'Bill Branding & Settings', icon: <Settings />, path: '/settings' },
         ]
       : [
