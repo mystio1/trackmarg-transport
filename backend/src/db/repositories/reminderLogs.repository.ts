@@ -9,11 +9,33 @@ export function create(
     sender: string;
     message: string;
     status: ReminderStatus;
+    gatewayMessageId?: string | null;
+    attempts?: number;
     error: string | null;
   },
   client: DbClient = prisma,
 ): Promise<ReminderLog> {
   return client.reminderLog.create({ data });
+}
+
+// Terminal-state helper so the poll/webhook paths don't repeat boilerplate. Flipping to a
+// terminal status is permanent — markTerminal is the only path that sets DELIVERED, and FAILED
+// only moves back to QUEUED if a manual retry does it (not a feature yet).
+export function markTerminal(
+  id: string,
+  status: 'DELIVERED' | 'FAILED',
+  error: string | null,
+  client: DbClient = prisma,
+): Promise<ReminderLog> {
+  return client.reminderLog.update({ where: { id }, data: { status, error } });
+}
+
+export function update(
+  id: string,
+  data: Partial<{ status: ReminderStatus; attempts: number; error: string | null }>,
+  client: DbClient = prisma,
+): Promise<ReminderLog> {
+  return client.reminderLog.update({ where: { id }, data });
 }
 
 // Recent attempts for one group, newest first. Used by the Activity feed and by its "Recent

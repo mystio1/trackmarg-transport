@@ -3,6 +3,8 @@ import { config } from './env.js';
 import os from 'node:os';
 import { buildApp } from './app.js';
 import { logger } from './services/logger.js';
+import { startReminderCronJobs } from './services/reminderJobs.js';
+import { assertCryptoKeyConfigured } from './services/crypto.js';
 
 function getLanIp(): string | null {
   const nets = os.networkInterfaces();
@@ -14,7 +16,14 @@ function getLanIp(): string | null {
   return null;
 }
 
+// Fail-fast: if REMINDER_ENC_KEY is set but malformed, crash now with a clear error.
+assertCryptoKeyConfigured();
+
 const app = buildApp();
+
+// Reminder cron jobs run only inside index.ts (not in buildApp) so tests importing buildApp()
+// don't spin up real cron.
+startReminderCronJobs();
 
 app.listen(config.port, config.host, () => {
   const lanIp = getLanIp();

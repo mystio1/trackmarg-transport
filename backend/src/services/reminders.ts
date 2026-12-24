@@ -304,7 +304,12 @@ export async function applySendResult(
   }
 }
 
-export type StatusCode = 'OFF' | 'NO_PHONE' | 'PHONE_OFFLINE' | 'ERROR' | 'WAITING' | 'RUNNING';
+export type StatusCode = 'OFF' | 'NOT_CONFIGURED' | 'GATEWAY_DOWN' | 'GATEWAY_ERROR' | 'WAITING' | 'RUNNING';
+
+// Spec-defined priority: OFF > NOT_CONFIGURED > GATEWAY_DOWN > GATEWAY_ERROR > WAITING > RUNNING.
+// Health-job keeps settings.lastOkAt / lastError / lastErrorAt fresh; this is a pure function of
+// those plus master switch + window.
+export const GATEWAY_DOWN_THRESHOLD_MS = 15 * 60 * 1000;
 
 export function computeStatus(settings: ReminderSettings, now: Date = new Date()): {
   code: StatusCode;
@@ -314,21 +319,23 @@ export function computeStatus(settings: ReminderSettings, now: Date = new Date()
   if (!settings.remindersEnabled) {
     return { code: 'OFF', message: 'Master switch is OFF. No reminders are being sent.', nextCheckApproxMinutes: 0 };
   }
-  if (!settings.deviceLastSeenAt) {
-    return { code: 'NO_PHONE', message: 'No sender phone has checked in yet. Install the Android app and log in.', nextCheckApproxMinutes: 0 };
+  if (!settings.gatewayMode || !settings.gatewayBaseUrl || !settings.gatewayUsername || !settings.gatewayPasswordEnc) {
+    return { code: 'NOT_CONFIGURED', message: 'Gateway is not configured. Enter the Android SMS Gateway details in Settings.', nextCheckApproxMinutes: 0 };
   }
-  const offlineMs = now.getTime() - settings.deviceLastSeenAt.getTime();
-  if (offlineMs > PHONE_OFFLINE_THRESHOLD_MS) {
-    return { code: 'PHONE_OFFLINE', message: `Sender phone hasn't checked in for ${Math.round(offlineMs / 60000)} minutes.`, nextCheckApproxMinutes: 0 };
+  const okMs = settings.lastOkAt ? now.getTime() - settings.lastOkAt.getTime() : Infinity;
+  if (okMs > GATEWAY_DOWN_THRESHOLD_MS) {
+    const human = Number.isFinite(okMs) ? `${Math.round(okMs / 60000)} min ago` : 'never';
+    return { code: 'GATEWAY_DOWN', message: `Gateway hasn't responded OK since ${human}.`, nextCheckApproxMinutes: 0 };
   }
-  if (settings.deviceError) {
-    return { code: 'ERROR', message: settings.deviceError, nextCheckApproxMinutes: 0 };
+  // A lastError newer than lastOkAt means "something failed after the last OK" — surface it.
+  if (settings.lastError && settings.lastErrorAt && (!settings.lastOkAt || settings.lastErrorAt > settings.lastOkAt)) {
+    return { code: 'GATEWAY_ERROR', message: settings.lastError, nextCheckApproxMinutes: 0 };
   }
   const inWindow = isInWindow(settings.windowStartMinutes, settings.windowEndMinutes, now);
   if (!inWindow) {
     const mins = minutesUntilWindowOpens(settings.windowStartMinutes, settings.windowEndMinutes, now);
     return { code: 'WAITING', message: `Outside send window — next check in about ${mins} min.`, nextCheckApproxMinutes: mins };
   }
-  // Default device poll cadence is 15 min.
-  return { code: 'RUNNING', message: 'Reminders are being sent on schedule.', nextCheckApproxMinutes: 15 };
+  // Send job runs every 5 min.
+  return { code: 'RUNNING', message: 'Reminders are being sent on schedule.', nextCheckApproxMinutes: 5 };
 }
