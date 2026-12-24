@@ -3,10 +3,12 @@ import { Router } from 'express';
 import { prisma } from '../db/prisma.js';
 import * as groupsRepo from '../db/repositories/groups.repository.js';
 import * as usersRepo from '../db/repositories/users.repository.js';
+import * as sessionsRepo from '../db/repositories/sessions.repository.js';
 import * as auditLogsRepo from '../db/repositories/auditLogs.repository.js';
 import { issueSession } from '../services/authSession.js';
 import { broadcast } from '../services/sse.js';
 import { createSupportToken, verifySupportToken } from '../services/supportTokens.js';
+import { hashPassword } from '../services/passwords.js';
 import { serializeUser, serializeGroup } from '../services/serializers.js';
 import { normalizeGroupCode } from '../services/util.js';
 import { config } from '../env.js';
@@ -154,5 +156,42 @@ supportRouter.post('/set-limits', async (req, res, next) => {
     res.status(200).json({
       group: { ...serializeGroup(updated), maxDrivers: updated.maxDrivers, maxAdmins: updated.maxAdmins, maxBillsPerDay: updated.maxBillsPerDay },
     });
+  } catch (err) { next(err); }
+});
+
+// Resets the password for every active admin of a business. Used when the admin has lost access
+// to their account (forgotten password, no email/phone to receive an OTP) — support sets a
+// temporary password they can log in with and change afterwards. Every existing session for each
+// reset admin is revoked in the same transaction so an older token can't continue working.
+supportRouter.post('/reset-admin-password', async (req, res, next) => {
+  try {
+    if (!hasValidSupportToken(req)) throw new HttpError(401, 'Support session expired — log in again');
+    const groupCode = normalizeGroupCode(req.body?.groupCode);
+    const newPassword = String(req.body?.newPassword || '');
+    if (newPassword.length < 6) throw new HttpError(400, 'Password must be at least 6 characters');
+
+    const group = await groupsRepo.findByCode(groupCode);
+    if (!group) throw new HttpError(404, 'No business found with that code');
+
+    // Target every active admin on the group — a business can legitimately have more than one
+    // (seats permitting), and support resetting "the admin password" should apply to all of them
+    // so the operator doesn't have to guess which one the user remembers. If there are zero
+    // active admins, surface that rather than silently doing nothing.
+    const admins = await prisma.user.findMany({
+      where: { groupId: group.id, role: 'admin', active: true },
+    });
+    if (admins.length === 0) throw new HttpError(404, 'This business has no active admin account to reset');
+
+    // Fresh hash per admin so two admins resharing one temporary password still have different
+    // stored hashes (different random salts) — one compromised hash doesn't reveal the other.
+    await prisma.$transaction(async (tx) => {
+      for (const admin of admins) {
+        await usersRepo.updatePasswordHash(admin.id, hashPassword(newPassword), tx);
+        await sessionsRepo.revokeAllForUser(admin.id, tx);
+        await auditLogsRepo.create(tx, admin, group.id, 'support.resetAdminPassword', admin.id);
+      }
+    });
+
+    res.status(200).json({ ok: true, resetCount: admins.length });
   } catch (err) { next(err); }
 });

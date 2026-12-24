@@ -177,6 +177,7 @@ interface AppContextType {
     groupCode: string,
     limits: { maxDrivers: number | null; maxAdmins: number | null; maxBillsPerDay: number | null },
   ) => Promise<void>;
+  supportResetAdminPassword: (supportToken: string, groupCode: string, newPassword: string) => Promise<number>;
   forgotPassword: (phone: string, groupCode: string) => Promise<string>;
   verifyResetOtp: (phone: string, groupCode: string, otp: string) => Promise<void>;
   resetPassword: (phone: string, groupCode: string, otp: string, newPassword: string) => Promise<void>;
@@ -606,6 +607,21 @@ export const AppProvider = ({ children }: AppProviderProps) => {
     await apiRequest<{ group: AppGroup }>('/api/support/set-limits', {
       method: 'POST', body: { groupCode, ...limits }, token: supportToken,
     });
+  };
+
+  // Resets the password for every active admin of a business from the /support console — used
+  // when the admin has locked themselves out. Returns how many admin accounts were affected so
+  // the UI can confirm it.
+  const supportResetAdminPassword = async (
+    supportToken: string,
+    groupCode: string,
+    newPassword: string,
+  ): Promise<number> => {
+    const result = await apiRequest<{ ok: boolean; resetCount: number }>(
+      '/api/support/reset-admin-password',
+      { method: 'POST', body: { groupCode, newPassword }, token: supportToken },
+    );
+    return result.resetCount;
   };
 
   const forgotPassword = async (phone: string, groupCode: string): Promise<string> => {
@@ -1132,6 +1148,7 @@ export const AppProvider = ({ children }: AppProviderProps) => {
         themeMode, toggleThemeMode,
         login, signup, logout,
         supportLogin, supportListBusinesses, supportAccessBusiness, supportSetFrozen, supportSetLimits,
+        supportResetAdminPassword,
         forgotPassword, verifyResetOtp, resetPassword, updateMyEmail, resetDriverPassword,
         updateDriverSalary, fetchDriverFinance,
         addDriverTransaction, updateDriverTransaction, deleteDriverTransaction,

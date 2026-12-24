@@ -4,7 +4,7 @@ import {
   Alert, Box, Button, Chip, Dialog, DialogActions, DialogContent, DialogTitle,
   IconButton, InputAdornment, Paper, Stack, TextField, Tooltip, Typography, useTheme,
 } from '@mui/material';
-import { AcUnit, AdminPanelSettings, Business, Clear, Logout, Search, Tune, VpnKey } from '@mui/icons-material';
+import { AcUnit, AdminPanelSettings, Business, Clear, LockReset, Logout, Search, Tune, Visibility, VisibilityOff, VpnKey } from '@mui/icons-material';
 import { useAppContext } from '../context/AppContext';
 import LoadingOverlay from '../components/LoadingOverlay';
 import type { SupportBusinessSummary } from '../types';
@@ -18,7 +18,10 @@ const SUPPORT_TOKEN_KEY = 'shivam_support_token';
 const SupportConsole = () => {
   const theme = useTheme();
   const navigate = useNavigate();
-  const { supportLogin, supportListBusinesses, supportAccessBusiness, supportSetFrozen, supportSetLimits } = useAppContext();
+  const {
+    supportLogin, supportListBusinesses, supportAccessBusiness, supportSetFrozen, supportSetLimits,
+    supportResetAdminPassword,
+  } = useAppContext();
 
   const [supportToken, setSupportToken] = useState<string | null>(() => sessionStorage.getItem(SUPPORT_TOKEN_KEY));
   const [password, setPassword] = useState('');
@@ -44,6 +47,13 @@ const SupportConsole = () => {
   const [maxBillsPerDayInput, setMaxBillsPerDayInput] = useState('');
   const [managing, setManaging] = useState(false);
   const [manageError, setManageError] = useState('');
+
+  const [passwordTarget, setPasswordTarget] = useState<SupportBusinessSummary | null>(null);
+  const [newAdminPassword, setNewAdminPassword] = useState('');
+  const [showNewAdminPassword, setShowNewAdminPassword] = useState(false);
+  const [resettingPassword, setResettingPassword] = useState(false);
+  const [passwordError, setPasswordError] = useState('');
+  const [passwordSuccess, setPasswordSuccess] = useState('');
 
   const loadBusinesses = async (token: string) => {
     setLoadingList(true);
@@ -163,6 +173,38 @@ const SupportConsole = () => {
       setManageError(error instanceof Error ? error.message : 'Could not save limits');
     } finally {
       setManaging(false);
+    }
+  };
+
+  const openPasswordDialog = (business: SupportBusinessSummary) => {
+    setPasswordError('');
+    setPasswordSuccess('');
+    setNewAdminPassword('');
+    setShowNewAdminPassword(false);
+    setPasswordTarget(business);
+  };
+
+  const handleResetAdminPassword = async () => {
+    if (!passwordTarget || !supportToken) return;
+    if (newAdminPassword.length < 6) {
+      setPasswordError('Password must be at least 6 characters');
+      return;
+    }
+    setResettingPassword(true);
+    setPasswordError('');
+    setPasswordSuccess('');
+    try {
+      const count = await supportResetAdminPassword(supportToken, passwordTarget.code, newAdminPassword);
+      setPasswordSuccess(
+        count === 1
+          ? 'Password updated. The admin can now log in with the new password.'
+          : `Password updated for ${count} admin account${count === 1 ? '' : 's'}. They can now log in with the new password.`,
+      );
+      setNewAdminPassword('');
+    } catch (error) {
+      setPasswordError(error instanceof Error ? error.message : 'Could not reset the password');
+    } finally {
+      setResettingPassword(false);
     }
   };
 
@@ -326,6 +368,17 @@ const SupportConsole = () => {
                         <Tune />
                       </IconButton>
                     </Tooltip>
+                    <Tooltip title={business.adminCount === 0 ? 'No active admin to reset' : 'Reset admin password'}>
+                      <span>
+                        <IconButton
+                          onClick={() => openPasswordDialog(business)}
+                          disabled={business.adminCount === 0}
+                          sx={{ color: 'text.secondary', '&:hover': { color: '#F0B90B', bgcolor: 'rgba(240,185,11,0.1)' } }}
+                        >
+                          <LockReset />
+                        </IconButton>
+                      </span>
+                    </Tooltip>
                     <Tooltip title={business.frozen ? 'Unfreeze this account' : 'Freeze this account'}>
                       <IconButton
                         onClick={() => { setFreezeError(''); setFreezeTarget(business); }}
@@ -465,6 +518,58 @@ const SupportConsole = () => {
           <Button onClick={() => setManageTarget(null)} disabled={managing}>Cancel</Button>
           <Button variant="contained" onClick={handleSaveLimits} disabled={managing} sx={{ color: 'primary.contrastText', fontWeight: 700 }}>
             {managing ? 'Saving...' : 'Save Limits'}
+          </Button>
+        </DialogActions>
+      </Dialog>
+
+      <Dialog
+        open={Boolean(passwordTarget)}
+        onClose={() => !resettingPassword && setPasswordTarget(null)}
+        maxWidth="xs"
+        fullWidth
+        PaperProps={{ sx: { position: 'relative', overflow: 'hidden' } }}
+      >
+        <LoadingOverlay open={resettingPassword} absolute label="Resetting password…" />
+        <DialogTitle>Reset Admin Password — {passwordTarget?.name}</DialogTitle>
+        <DialogContent>
+          {passwordError && <Alert severity="error" sx={{ mb: 2 }}>{passwordError}</Alert>}
+          {passwordSuccess && <Alert severity="success" sx={{ mb: 2 }}>{passwordSuccess}</Alert>}
+          <Typography variant="body2" sx={{ color: 'text.secondary', mb: 2 }}>
+            Sets a new password for every active admin on <strong>{passwordTarget?.name}</strong> (code {passwordTarget?.code}).
+            Every existing session for those admins is signed out — they'll need to log in again with the new password.
+            Share it with them over a secure channel and ask them to change it after logging in.
+          </Typography>
+          <TextField
+            label="New Password"
+            type={showNewAdminPassword ? 'text' : 'password'}
+            value={newAdminPassword}
+            onChange={e => setNewAdminPassword(e.target.value)}
+            onKeyDown={e => e.key === 'Enter' && !resettingPassword && handleResetAdminPassword()}
+            fullWidth
+            autoFocus
+            helperText="At least 6 characters"
+            InputProps={{
+              endAdornment: (
+                <InputAdornment position="end">
+                  <IconButton size="small" onClick={() => setShowNewAdminPassword(v => !v)} edge="end">
+                    {showNewAdminPassword ? <VisibilityOff fontSize="small" /> : <Visibility fontSize="small" />}
+                  </IconButton>
+                </InputAdornment>
+              ),
+            }}
+          />
+        </DialogContent>
+        <DialogActions>
+          <Button onClick={() => setPasswordTarget(null)} disabled={resettingPassword}>
+            {passwordSuccess ? 'Close' : 'Cancel'}
+          </Button>
+          <Button
+            variant="contained"
+            onClick={handleResetAdminPassword}
+            disabled={resettingPassword || newAdminPassword.length < 6}
+            sx={{ color: 'primary.contrastText', fontWeight: 700 }}
+          >
+            {resettingPassword ? 'Resetting...' : 'Reset Password'}
           </Button>
         </DialogActions>
       </Dialog>
