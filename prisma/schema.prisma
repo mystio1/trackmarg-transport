@@ -29,12 +29,21 @@ enum TripEditRequestStatus {
   dismissed
 }
 
-// Payment reminder system (OkCredit-style): the Android sender app sends outbound SMS from the
-// admin's real phone on a configurable cadence; the backend decides WHO to send to and WHEN, and
-// the website shows ON/OFF status + activity.
+// Payment reminder system (OkCredit-style): the capcom6/android-sms-gateway app on the admin's
+// phone exposes a REST API for sending SMS and posts webhooks back on sent/delivered/failed.
+// The backend decides WHO to send to and WHEN, pushes requests to the gateway on a 5-min cron,
+// and the website shows ON/OFF status + activity.
 enum ReminderStatus {
+  QUEUED
   SENT
+  DELIVERED
   FAILED
+}
+
+enum ReminderGatewayMode {
+  local
+  cloud
+  private
 }
 
 enum SystemEventLevel {
@@ -47,6 +56,9 @@ enum SystemEventSource {
   DEVICE
   SYSTEM
   ADMIN
+  GATEWAY
+  SCHEDULER
+  WEBHOOK
 }
 
 model Group {
@@ -503,16 +515,41 @@ model ReminderSettings {
   windowEndMinutes     Int      @default(1200)
   maxPerRun            Int      @default(25)
   messageTemplate      String   @default("Namaste {name}, Rs {amount} is pending at {shop}. Please pay at the earliest. - {shop}") @db.Text
+  // Rendered into {shop} placeholder; falls back to Branding.companyName when empty.
+  shopName             String?
 
-  // Owned by the Android device via POST /reminders/device/heartbeat — see routes/reminders.routes.ts.
+  // ── Gateway (capcom6/android-sms-gateway) ────────────────────────────────────
+  gatewayMode              ReminderGatewayMode?
+  gatewayBaseUrl           String?
+  gatewayUsername          String?
+  // AES-256-GCM encrypted at rest using REMINDER_ENC_KEY. Never serialized out — the API shape
+  // exposes `gatewayHasPassword: boolean` instead. See services/crypto.ts.
+  gatewayPasswordEnc       String?  @db.Text
+  // SIM slot (1 or 2) or null to let the phone pick.
+  gatewaySimNumber         Int?
+  // Random secret the server stores, matches what the Android app has configured under
+  // Settings > Webhooks > Signing Key. Webhook requests are HMAC-SHA256(key, raw_body + timestamp).
+  webhookSecret            String?
+  // Optional E2EE passphrase supported by the gateway for cloud mode; opaque to the server.
+  encryptionPassphrase     String?
+
+  // ── Health (owned by the health-job and the gateway adapter) ─────────────────
+  lastOkAt             DateTime?
+  lastError            String?  @db.Text
+  lastErrorAt          DateTime?
+  lastRunAt            DateTime?
+  lastRunSummary       String?  @db.Text
+  // Free-form JSON string from the gateway's health endpoint (model, Android version, battery, …).
+  deviceInfo           String?  @db.Text
+
+  // Legacy device-poll fields kept for migration continuity; writes to these have been removed
+  // but existing rows retain them until the migration drops them. TODO(cleanup): remove in a
+  // follow-up migration once prod data confirms they're empty.
   deviceName           String?
   deviceSim            String?
   deviceAppVersion     String?
   deviceLastSeenAt     DateTime?
   deviceError          String?  @db.Text
-
-  lastRunAt            DateTime?
-  lastRunSummary       String?  @db.Text
 
   createdAt            DateTime @default(now())
   updatedAt            DateTime @updatedAt
@@ -521,19 +558,26 @@ model ReminderSettings {
 // One row per SMS attempt. Kept forever (no deleted flag) — this is the audit trail the Activity
 // tab reads. The admin can't edit or delete these rows, matching the Bill audit trail pattern.
 model ReminderLog {
-  id         String         @id @default(cuid())
-  groupId    String
-  group      Group          @relation(fields: [groupId], references: [id], onDelete: Cascade)
-  customerId String?
-  toPhone    String
-  sender     String         @default("")
-  message    String         @db.Text
-  status     ReminderStatus
-  error      String?        @db.Text
-  createdAt  DateTime       @default(now())
+  id                 String         @id @default(cuid())
+  groupId            String
+  group              Group          @relation(fields: [groupId], references: [id], onDelete: Cascade)
+  customerId         String?
+  toPhone            String
+  sender             String         @default("")
+  message            String         @db.Text
+  status             ReminderStatus
+  // Returned by the gateway's POST /messages. Also what the webhook identifies the log by.
+  // Nullable because a send that never got through to the gateway has none.
+  gatewayMessageId   String?
+  attempts           Int            @default(0)
+  error              String?        @db.Text
+  createdAt          DateTime       @default(now())
+  updatedAt          DateTime       @updatedAt
 
   @@index([groupId, createdAt])
   @@index([customerId])
+  @@index([gatewayMessageId])
+  @@index([status])
 }
 
 // Freeform event stream the Activity tab merges with ReminderLog. Device transitions (new error,
