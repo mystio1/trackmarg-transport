@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="utf-8"?>
+<network-security-config>
+    <!-- TODO: before shipping to real phones, flip cleartextTrafficPermitted to false and
+         restrict the base-config to HTTPS only. Cleartext HTTP is allowed here so an admin can
+         test the full SMS flow against a backend running on their laptop's LAN IP without
+         setting up a trust store for a self-signed cert. -->
+    <base-config cleartextTrafficPermitted="true">
+        <trust-anchors>
+            <certificates src="system" />
+        </trust-anchors>
+    </base-config>
+</network-security-config>
