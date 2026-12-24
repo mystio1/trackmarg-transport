@@ -42,6 +42,15 @@ export const config = {
   // (or belong to a domain verified there) or SendGrid will reject the send.
   sendgridApiKey: process.env.SENDGRID_API_KEY,
   senderEmail: process.env.SENDER_EMAIL,
+  // Reminders / SMS gateway. REMINDER_ENC_KEY encrypts the gateway password at rest in
+  // ReminderSettings.gatewayPasswordEnc. 32-byte base64 (or hex); see services/crypto.ts.
+  // PUBLIC_BASE_URL is the externally-reachable server URL the Android app should POST
+  // webhooks to (e.g. https://trackmarg.example.com or your Cloudflare tunnel origin).
+  // GATEWAY_DRY_RUN=true suppresses real HTTP to the gateway — a no-phone dev mode that
+  // logs the intended send and marks the ReminderLog as SENT without leaving the server.
+  reminderEncKey: process.env.REMINDER_ENC_KEY || '',
+  publicBaseUrl: process.env.PUBLIC_BASE_URL || '',
+  gatewayDryRun: process.env.GATEWAY_DRY_RUN === 'true',
   backendRoot,
   dataDir,
   distDir: path.resolve(backendRoot, '..', 'dist'),
