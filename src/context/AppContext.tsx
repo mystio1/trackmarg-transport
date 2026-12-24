@@ -24,6 +24,11 @@ import type {
 import type { PaletteMode } from '@mui/material';
 import { enqueueTrip, generateClientRequestId, getQueueCount, getQueuedTrips, removeQueuedTrip } from '../utils/offlineQueue';
 import { scheduleDocumentReminders } from '../utils/documentReminders';
+// Local reminder store — see src/utils/reminderLocalStore.ts. Holds settings/logs/events/per-
+// customer prefs in localStorage so the Reminder Activity tab works without the matching
+// backend migration being deployed. Swap these calls back to apiRequest(...) once the backend
+// is live.
+import * as reminderStore from '../utils/reminderLocalStore';
 import { documentStatus, type DocumentStatus } from '../utils/documentStatus';
 import { TOKEN_KEY, getApiBase, setApiBase } from '../utils/serverConnection';
 import { useKeepAlive } from '../hooks/useKeepAlive';
@@ -196,6 +201,10 @@ interface AppContextType {
     patch: { reminderEnabled?: boolean; intervalDays?: number | null; useDefaultInterval?: boolean; optedOut?: boolean },
   ) => Promise<Customer>;
   remindCustomerNow: (customerId: string) => Promise<void>;
+  // Local-only simulators — stand in for a real Android sender so the activity tab can be driven
+  // from the browser alone. Remove once the backend reminder migration is deployed.
+  simulateReminderCheckIn: () => Promise<void>;
+  simulateReminderSendAllDue: () => Promise<{ sent: number; failed: number }>;
   updateDriverSalary: (driverId: string, baseSalary: number, joiningDate?: string | null) => Promise<void>;
   fetchDriverFinance: (
     driverId: string,
@@ -389,13 +398,41 @@ export const AppProvider = ({ children }: AppProviderProps) => {
         apiRequest<{ vehicles: Vehicle[] }>('/api/vehicles').catch(() => null),
         apiRequest<{ requests: TripEditRequest[] }>('/api/trip-edit-requests').catch(() => null),
       ]);
-      setCustomers(customersResp.customers);
+      // Local reminder store (phase-local) overlays per-customer reminder prefs saved in
+      // localStorage. Keeps the customers array in a single consistent shape regardless of
+      // whether the live backend yet knows about the reminder columns.
+      const freshCustomers = group?.code
+        ? customersResp.customers.map(c => reminderStore.overlayPrefsOnCustomer(group.code, c))
+        : customersResp.customers;
+      setCustomers(freshCustomers);
       setAllTrips(tripsResp.trips);
       if (brandingResp) setBranding(brandingResp.branding);
       if (driversResp) setDrivers(driversResp.drivers);
       if (billsResp) setBills(billsResp.bills);
       if (vehiclesResp) setVehicles(vehiclesResp.vehicles);
       if (editRequestsResp) setTripEditRequests(editRequestsResp.requests);
+      // After every refresh, sweep per-customer balances through the local reminder scheduler
+      // so trip/bill/advance changes made anywhere in the app keep nextRemindedAt in sync.
+      // The scheduler is idempotent: zero-balance customers get cleared, non-zero ones with no
+      // pending schedule get one queued, and already-scheduled ones are left alone.
+      if (group?.code) {
+        const scheduleContext = {
+          trips: tripsResp.trips,
+          bills: billsResp?.bills ?? [],
+          customers: freshCustomers,
+        };
+        let touched = false;
+        for (const c of freshCustomers) {
+          try {
+            reminderStore.scheduleOnBalanceChange(group.code, c.id, scheduleContext);
+            touched = true;
+          } catch { /* best-effort */ }
+        }
+        if (touched) {
+          const code = group.code;
+          setCustomers(freshCustomers.map(c => reminderStore.overlayPrefsOnCustomer(code, c)));
+        }
+      }
     } finally {
       setIsLoading(false);
     }
@@ -686,36 +723,66 @@ export const AppProvider = ({ children }: AppProviderProps) => {
   };
 
   // ── Payment reminders ──────────────────────────────────────────────────────
+  // These five methods are LOCAL-ONLY for now — everything persists to localStorage via
+  // reminderStore. The backend code to replace this still exists on the backend side (phase
+  // 1-4 commits) and takes over by swapping each body back to an apiRequest(...) call. The
+  // signatures already match the backend wire shape on purpose.
+  //
+  // Each call captures the live state at the moment it fires (closures are re-created on every
+  // AppProvider render, so later calls see newer customers/trips/bills automatically).
+  const groupContext = () => ({ trips: allTrips, bills, customers });
+
   const fetchReminderSettings = async (): Promise<ReminderSettings> => {
-    const result = await apiRequest<{ settings: ReminderSettings }>('/api/reminders/settings');
-    return result.settings;
+    const code = group?.code;
+    if (!code) throw new Error('Not signed in');
+    return reminderStore.getSettings(code);
   };
 
   const updateReminderSettings = async (patch: Partial<ReminderSettings>): Promise<ReminderSettings> => {
-    const result = await apiRequest<{ settings: ReminderSettings }>('/api/reminders/settings', {
-      method: 'PUT', body: patch,
-    });
-    return result.settings;
+    const code = group?.code;
+    if (!code) throw new Error('Not signed in');
+    return reminderStore.setSettings(code, patch);
   };
 
   const fetchReminderActivity = async (): Promise<ReminderActivity> => {
-    return apiRequest<ReminderActivity>('/api/reminders/activity');
+    const code = group?.code;
+    if (!code) throw new Error('Not signed in');
+    return reminderStore.buildActivity(code, groupContext());
   };
 
   const updateCustomerReminder = async (
     customerId: string,
     patch: { reminderEnabled?: boolean; intervalDays?: number | null; useDefaultInterval?: boolean; optedOut?: boolean },
   ): Promise<Customer> => {
-    const result = await apiRequest<{ customer: Customer }>(`/api/customers/${customerId}/reminder`, {
-      method: 'PATCH', body: patch,
-    });
-    // Sync local customers list so the UI picks up the change without waiting on SSE.
-    setCustomers(prev => prev.map(c => (c.id === customerId ? { ...c, ...result.customer } : c)));
-    return result.customer;
+    const code = group?.code;
+    if (!code) throw new Error('Not signed in');
+    reminderStore.setCustomerPrefs(code, customerId, patch, groupContext());
+    // Overlay the new prefs on the local customer so UI picks it up without a refetch.
+    setCustomers(prev => prev.map(c => (c.id === customerId ? reminderStore.overlayPrefsOnCustomer(code, c) : c)));
+    const found = customers.find(c => c.id === customerId);
+    if (!found) throw new Error('Customer not found');
+    return reminderStore.overlayPrefsOnCustomer(code, found);
   };
 
   const remindCustomerNow = async (customerId: string): Promise<void> => {
-    await apiRequest<{ ok: boolean }>(`/api/customers/${customerId}/remind-now`, { method: 'POST' });
+    const code = group?.code;
+    if (!code) throw new Error('Not signed in');
+    reminderStore.remindNow(code, customerId, groupContext());
+    setCustomers(prev => prev.map(c => (c.id === customerId ? reminderStore.overlayPrefsOnCustomer(code, c) : c)));
+  };
+
+  const simulateReminderCheckIn = async (): Promise<void> => {
+    const code = group?.code;
+    if (!code) throw new Error('Not signed in');
+    reminderStore.simulateDeviceCheckIn(code);
+  };
+
+  const simulateReminderSendAllDue = async (): Promise<{ sent: number; failed: number }> => {
+    const code = group?.code;
+    if (!code) throw new Error('Not signed in');
+    const result = reminderStore.simulateSendAllDue(code, groupContext());
+    setCustomers(prev => prev.map(c => reminderStore.overlayPrefsOnCustomer(code, c)));
+    return result;
   };
 
   const updateDriverSalary = async (driverId: string, baseSalary: number, joiningDate?: string | null): Promise<void> => {
@@ -1208,6 +1275,7 @@ export const AppProvider = ({ children }: AppProviderProps) => {
         supportResetAdminPassword,
         forgotPassword, verifyResetOtp, resetPassword, updateMyEmail, changeMyPassword, resetDriverPassword,
         fetchReminderSettings, updateReminderSettings, fetchReminderActivity, updateCustomerReminder, remindCustomerNow,
+        simulateReminderCheckIn, simulateReminderSendAllDue,
         updateDriverSalary, fetchDriverFinance,
         addDriverTransaction, updateDriverTransaction, deleteDriverTransaction,
         refreshData,

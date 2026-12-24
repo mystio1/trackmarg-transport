@@ -40,6 +40,12 @@ export async function computeOutstanding(
     client.trip.findMany({
       where: {
         customerId, groupId, isPaid: false,
+        // Rejected trips never became an obligation; excluded. Pending trips DO count — a driver
+        // has delivered the material and the customer owes for it even if admin hasn't formally
+        // approved the record yet.
+        status: { not: 'rejected' },
+        // A trip that's been rolled into a Bill is already represented by the bill's netPayable
+        // below — summing both would double-count.
         billTripLines: { none: {} },
       },
       select: { amount: true, paidAmount: true },

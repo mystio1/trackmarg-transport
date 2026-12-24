@@ -63,7 +63,9 @@ const StatCard = ({ label, value, color }: { label: string; value: number | stri
 
 const ReminderActivityPage = () => {
   const theme = useTheme();
-  const { fetchReminderActivity, updateReminderSettings } = useAppContext();
+  const { fetchReminderActivity, updateReminderSettings, simulateReminderCheckIn, simulateReminderSendAllDue } = useAppContext();
+  const [simulating, setSimulating] = useState<'none' | 'check-in' | 'send'>('none');
+  const [simMessage, setSimMessage] = useState<string>('');
   const [data, setData] = useState<ReminderActivity | null>(null);
   const [error, setError] = useState<string>('');
   const [loading, setLoading] = useState(true);
@@ -222,6 +224,56 @@ const ReminderActivityPage = () => {
         {data.phone.error && (
           <Alert severity="error" sx={{ mt: 2 }}>Phone reports: {data.phone.error}</Alert>
         )}
+        {/* Local-only simulators — stand in for a real Android sender while the backend
+            reminder migration isn't deployed. Remove this block once a real phone is wired up. */}
+        <Box sx={{ mt: 2, pt: 2, borderTop: `1px dashed ${theme.palette.divider}`, display: 'flex', alignItems: 'center', gap: 1, flexWrap: 'wrap' }}>
+          <Typography variant="caption" sx={{ color: 'text.secondary', mr: 1 }}>
+            Dev tools (local mode):
+          </Typography>
+          <Button
+            size="small"
+            variant="outlined"
+            disabled={simulating !== 'none'}
+            onClick={async () => {
+              setSimulating('check-in');
+              setSimMessage('');
+              try {
+                await simulateReminderCheckIn();
+                setSimMessage('Simulated phone check-in.');
+                await load();
+              } catch (e) {
+                setSimMessage(e instanceof Error ? e.message : 'Simulation failed');
+              } finally {
+                setSimulating('none');
+              }
+            }}
+          >
+            {simulating === 'check-in' ? 'Simulating…' : 'Simulate check-in'}
+          </Button>
+          <Button
+            size="small"
+            variant="outlined"
+            disabled={simulating !== 'none'}
+            onClick={async () => {
+              setSimulating('send');
+              setSimMessage('');
+              try {
+                const result = await simulateReminderSendAllDue();
+                setSimMessage(`Simulated run — ${result.sent} sent, ${result.failed} failed.`);
+                await load();
+              } catch (e) {
+                setSimMessage(e instanceof Error ? e.message : 'Simulation failed');
+              } finally {
+                setSimulating('none');
+              }
+            }}
+          >
+            {simulating === 'send' ? 'Simulating…' : 'Simulate send all due'}
+          </Button>
+          {simMessage && (
+            <Typography variant="caption" sx={{ color: 'text.secondary', ml: 1 }}>{simMessage}</Typography>
+          )}
+        </Box>
       </Paper>
 
       {/* Recent errors table — hidden when empty */}
