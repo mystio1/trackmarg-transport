@@ -44,3 +44,6 @@ backend/data/
 # Local build archives and scratch media - never belong in the repo
 *.zip
 *.mp4
+
+# tsc incremental build artefacts
+*.tsbuildinfo

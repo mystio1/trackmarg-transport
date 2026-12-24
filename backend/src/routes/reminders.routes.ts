@@ -5,8 +5,7 @@ import * as logsRepo from '../db/repositories/reminderLogs.repository.js';
 import * as eventsRepo from '../db/repositories/systemEvents.repository.js';
 import * as auditLogsRepo from '../db/repositories/auditLogs.repository.js';
 import {
-  claimDue, applySendResult, computeStatus,
-  rescheduleAllInheritedDefaults, PHONE_OFFLINE_THRESHOLD_MS,
+  computeStatus, rescheduleAllInheritedDefaults, PHONE_OFFLINE_THRESHOLD_MS,
 } from '../services/reminders.js';
 import { assertKnownPlaceholders } from '../services/reminderTemplate.js';
 import { istMinutesOfDay, isInWindow, formatIstClock } from '../services/istTime.js';
@@ -99,103 +98,6 @@ remindersRouter.put('/settings', async (req, res, next) => {
     await auditLogsRepo.create(prisma, req.auth!.user, req.auth!.groupId, 'reminder.settings.update', req.auth!.groupId, patch);
     broadcast(req.auth!.groupId, 'reminder-activity', {});
     res.status(200).json({ settings: serializeReminderSettings(next) });
-  } catch (err) { next(err); }
-});
-
-// ── Device (the Android sender app) ──────────────────────────────────────────
-remindersRouter.get('/due', async (req, res, next) => {
-  try {
-    const now = new Date();
-    // Any GET /due counts as the device being online — update last-seen regardless of what's returned.
-    const touched = await settingsRepo.recordHeartbeat(req.auth!.groupId, { deviceLastSeenAt: now });
-    const { settings, items, inWindow } = await claimDue(req.auth!.groupId);
-    res.status(200).json({
-      remindersEnabled: settings.remindersEnabled,
-      inWindow,
-      items,
-      // echo for the device UI
-      windowStartMinutes: settings.windowStartMinutes,
-      windowEndMinutes: settings.windowEndMinutes,
-      serverTimeIstMinutes: istMinutesOfDay(now),
-      maxPerRun: settings.maxPerRun,
-      // included so the app can display "logged in as <business name>" even if it only gets /due
-      senderPhoneLastSeen: touched.deviceLastSeenAt?.toISOString(),
-    });
-  } catch (err) { next(err); }
-});
-
-remindersRouter.post('/result', async (req, res, next) => {
-  try {
-    const body = req.body ?? {};
-    const customerId = String(body.customerId || '');
-    const status = String(body.status || '').toUpperCase();
-    if (!customerId) throw new HttpError(400, 'customerId is required');
-    if (status !== 'SENT' && status !== 'FAILED') throw new HttpError(400, 'status must be SENT or FAILED');
-    const sender = String(body.sender || '').trim();
-    const message = String(body.message || '');
-    const error = body.error ? String(body.error).trim().slice(0, 500) : null;
-    await applySendResult(req.auth!.groupId, {
-      customerId, status: status as 'SENT' | 'FAILED', sender, message, error,
-    });
-    broadcast(req.auth!.groupId, 'reminder-activity', {});
-    res.status(200).json({ ok: true });
-  } catch (err) { next(err); }
-});
-
-remindersRouter.post('/device/heartbeat', async (req, res, next) => {
-  try {
-    const body = req.body ?? {};
-    const now = new Date();
-    const existing = await settingsRepo.findOrCreateByGroup(req.auth!.groupId);
-
-    const newError = body.error ? String(body.error).trim().slice(0, 500) : null;
-    const newDeviceName = typeof body.device_name === 'string' ? body.device_name.trim().slice(0, 100)
-      : (typeof body.deviceName === 'string' ? body.deviceName.trim().slice(0, 100) : null);
-    const newSim = typeof body.sim === 'string' ? body.sim.trim().slice(0, 100)
-      : (typeof body.deviceSim === 'string' ? body.deviceSim.trim().slice(0, 100) : null);
-    const newAppVersion = typeof body.app_version === 'string' ? body.app_version.trim().slice(0, 50)
-      : (typeof body.deviceAppVersion === 'string' ? body.deviceAppVersion.trim().slice(0, 50) : null);
-    const runSummary = typeof body.run_summary === 'string' ? body.run_summary.trim().slice(0, 300)
-      : (typeof body.lastRunSummary === 'string' ? body.lastRunSummary.trim().slice(0, 300) : null);
-
-    // State-transition events: new error / recovered / SIM changed / phone model changed /
-    // back after offline. Each gets a SystemEvent row so the Activity feed can show it.
-    const wasOffline = existing.deviceLastSeenAt
-      ? (now.getTime() - existing.deviceLastSeenAt.getTime() > PHONE_OFFLINE_THRESHOLD_MS)
-      : true; // never seen → counts as "coming online for the first time"
-    if (newError && existing.deviceError !== newError) {
-      await eventsRepo.create({ groupId: req.auth!.groupId, level: 'ERROR', source: 'DEVICE', message: newError });
-    } else if (!newError && existing.deviceError) {
-      await eventsRepo.create({ groupId: req.auth!.groupId, level: 'INFO', source: 'DEVICE', message: 'Phone is OK again.' });
-    }
-    if (newDeviceName && existing.deviceName && existing.deviceName !== newDeviceName) {
-      await eventsRepo.create({
-        groupId: req.auth!.groupId, level: 'WARN', source: 'DEVICE',
-        message: `Sender phone changed from "${existing.deviceName}" to "${newDeviceName}".`,
-      });
-    }
-    if (newSim && existing.deviceSim && existing.deviceSim !== newSim) {
-      await eventsRepo.create({
-        groupId: req.auth!.groupId, level: 'INFO', source: 'DEVICE',
-        message: `Sending SIM changed from "${existing.deviceSim}" to "${newSim}".`,
-      });
-    }
-    if (wasOffline && existing.deviceLastSeenAt) {
-      await eventsRepo.create({ groupId: req.auth!.groupId, level: 'INFO', source: 'DEVICE', message: 'Phone is back online.' });
-    }
-
-    const touched = await settingsRepo.recordHeartbeat(req.auth!.groupId, {
-      deviceLastSeenAt: now,
-      ...(newDeviceName ? { deviceName: newDeviceName } : {}),
-      ...(newSim ? { deviceSim: newSim } : {}),
-      ...(newAppVersion ? { deviceAppVersion: newAppVersion } : {}),
-      // null clears, undefined leaves alone — only set it when the body explicitly carries the
-      // key, so a heartbeat without an error field doesn't accidentally wipe an existing one.
-      ...(Object.prototype.hasOwnProperty.call(body, 'error') ? { deviceError: newError } : {}),
-      ...(runSummary ? { lastRunSummary: runSummary, lastRunAt: now } : {}),
-    });
-    broadcast(req.auth!.groupId, 'reminder-activity', {});
-    res.status(200).json({ settings: serializeReminderSettings(touched) });
   } catch (err) { next(err); }
 });
 

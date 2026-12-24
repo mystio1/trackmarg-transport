@@ -230,35 +230,9 @@ describe('Scheduler: master switch and send window gates', () => {
   });
 });
 
-describe('Heartbeat and PHONE_OFFLINE transitions', () => {
-  it('a POST /device/heartbeat with an error emits an ERROR SystemEvent, and a follow-up without an error emits a recovery INFO', async () => {
-    await openWindowWide(admin.groupId);
-    const before = await prisma.systemEvent.count({ where: { groupId: admin.groupId, level: 'ERROR' } });
-    await request(app).post('/api/reminders/device/heartbeat')
-      .set('Authorization', `Bearer ${admin.token}`)
-      .send({ device_name: 'Pixel 7', sim: 'Airtel', app_version: '1.0.0', error: 'No SMS balance / pack' });
-    const afterErr = await prisma.systemEvent.count({ where: { groupId: admin.groupId, level: 'ERROR' } });
-    expect(afterErr).toBeGreaterThan(before);
-    await request(app).post('/api/reminders/device/heartbeat')
-      .set('Authorization', `Bearer ${admin.token}`)
-      .send({ device_name: 'Pixel 7', sim: 'Airtel', app_version: '1.0.0', error: null });
-    const recovered = await prisma.systemEvent.findMany({
-      where: { groupId: admin.groupId, level: 'INFO', source: 'DEVICE' },
-      orderBy: { createdAt: 'desc' }, take: 1,
-    });
-    expect(recovered[0].message).toMatch(/Phone is OK again/);
-  });
-
-  it('PHONE_OFFLINE triggers after the 35-min threshold', async () => {
-    await prisma.reminderSettings.upsert({
-      where: { groupId: admin.groupId },
-      update: { remindersEnabled: true, deviceLastSeenAt: new Date(Date.now() - 40 * 60 * 1000) },
-      create: { groupId: admin.groupId, remindersEnabled: true, deviceLastSeenAt: new Date(Date.now() - 40 * 60 * 1000) },
-    });
-    const settings = await prisma.reminderSettings.findUnique({ where: { groupId: admin.groupId } });
-    expect(computeStatus(settings!).code).toBe('PHONE_OFFLINE');
-  });
-});
+// Heartbeat + PHONE_OFFLINE transitions removed when the device-pull endpoints were deleted
+// as part of the capcom6 gateway pivot. Replaced by webhook + health-job tests in the next
+// phase (see backend/src/tests/smsGateway.test.ts).
 
 describe('Tenant isolation', () => {
   it('Admin A cannot see or edit Admin B reminder settings', async () => {
