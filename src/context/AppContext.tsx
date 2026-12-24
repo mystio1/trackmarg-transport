@@ -24,11 +24,12 @@ import type {
 import type { PaletteMode } from '@mui/material';
 import { enqueueTrip, generateClientRequestId, getQueueCount, getQueuedTrips, removeQueuedTrip } from '../utils/offlineQueue';
 import { scheduleDocumentReminders } from '../utils/documentReminders';
-// Local reminder store — see src/utils/reminderLocalStore.ts. Holds settings/logs/events/per-
-// customer prefs in localStorage so the Reminder Activity tab works without the matching
-// backend migration being deployed. Swap these calls back to apiRequest(...) once the backend
-// is live.
+// Local reminder store — see src/utils/reminderLocalStore.ts. Keeps settings/logs/events/per-
+// customer prefs in localStorage for the browser-only demo mode. Enabled only when the Vite
+// build flag VITE_REMINDER_DEMO=true is set; otherwise every reminder call goes to the real
+// backend (the normal production path).
 import * as reminderStore from '../utils/reminderLocalStore';
+const REMINDER_DEMO_MODE = import.meta.env.VITE_REMINDER_DEMO === 'true';
 import { documentStatus, type DocumentStatus } from '../utils/documentStatus';
 import { TOKEN_KEY, getApiBase, setApiBase } from '../utils/serverConnection';
 import { useKeepAlive } from '../hooks/useKeepAlive';
@@ -201,8 +202,8 @@ interface AppContextType {
     patch: { reminderEnabled?: boolean; intervalDays?: number | null; useDefaultInterval?: boolean; optedOut?: boolean },
   ) => Promise<Customer>;
   remindCustomerNow: (customerId: string) => Promise<void>;
-  // Local-only simulators — stand in for a real Android sender so the activity tab can be driven
-  // from the browser alone. Remove once the backend reminder migration is deployed.
+  // Demo-mode only — available when VITE_REMINDER_DEMO=true. In production these throw.
+  reminderDemoMode: boolean;
   simulateReminderCheckIn: () => Promise<void>;
   simulateReminderSendAllDue: () => Promise<{ sent: number; failed: number }>;
   updateDriverSalary: (driverId: string, baseSalary: number, joiningDate?: string | null) => Promise<void>;
@@ -398,10 +399,10 @@ export const AppProvider = ({ children }: AppProviderProps) => {
         apiRequest<{ vehicles: Vehicle[] }>('/api/vehicles').catch(() => null),
         apiRequest<{ requests: TripEditRequest[] }>('/api/trip-edit-requests').catch(() => null),
       ]);
-      // Local reminder store (phase-local) overlays per-customer reminder prefs saved in
-      // localStorage. Keeps the customers array in a single consistent shape regardless of
-      // whether the live backend yet knows about the reminder columns.
-      const freshCustomers = group?.code
+      // Demo mode overlays per-customer reminder prefs saved in localStorage so the Activity
+      // tab can be driven without the backend reminder migration being deployed. In production
+      // the server already carries the real reminder columns on the Customer wire shape.
+      const freshCustomers = (REMINDER_DEMO_MODE && group?.code)
         ? customersResp.customers.map(c => reminderStore.overlayPrefsOnCustomer(group.code, c))
         : customersResp.customers;
       setCustomers(freshCustomers);
@@ -411,27 +412,20 @@ export const AppProvider = ({ children }: AppProviderProps) => {
       if (billsResp) setBills(billsResp.bills);
       if (vehiclesResp) setVehicles(vehiclesResp.vehicles);
       if (editRequestsResp) setTripEditRequests(editRequestsResp.requests);
-      // After every refresh, sweep per-customer balances through the local reminder scheduler
-      // so trip/bill/advance changes made anywhere in the app keep nextRemindedAt in sync.
-      // The scheduler is idempotent: zero-balance customers get cleared, non-zero ones with no
-      // pending schedule get one queued, and already-scheduled ones are left alone.
-      if (group?.code) {
+      // Demo mode only: sweep every customer through the local scheduler so trip/bill/advance
+      // changes made anywhere in the app keep nextRemindedAt in sync. The real backend runs the
+      // equivalent sweep via its onDuesChanged hooks already (see repositories).
+      if (REMINDER_DEMO_MODE && group?.code) {
         const scheduleContext = {
           trips: tripsResp.trips,
           bills: billsResp?.bills ?? [],
           customers: freshCustomers,
         };
-        let touched = false;
         for (const c of freshCustomers) {
-          try {
-            reminderStore.scheduleOnBalanceChange(group.code, c.id, scheduleContext);
-            touched = true;
-          } catch { /* best-effort */ }
+          try { reminderStore.scheduleOnBalanceChange(group.code, c.id, scheduleContext); } catch { /* best-effort */ }
         }
-        if (touched) {
-          const code = group.code;
-          setCustomers(freshCustomers.map(c => reminderStore.overlayPrefsOnCustomer(code, c)));
-        }
+        const code = group.code;
+        setCustomers(freshCustomers.map(c => reminderStore.overlayPrefsOnCustomer(code, c)));
       }
     } finally {
       setIsLoading(false);
@@ -723,61 +717,86 @@ export const AppProvider = ({ children }: AppProviderProps) => {
   };
 
   // ── Payment reminders ──────────────────────────────────────────────────────
-  // These five methods are LOCAL-ONLY for now — everything persists to localStorage via
-  // reminderStore. The backend code to replace this still exists on the backend side (phase
-  // 1-4 commits) and takes over by swapping each body back to an apiRequest(...) call. The
-  // signatures already match the backend wire shape on purpose.
-  //
-  // Each call captures the live state at the moment it fires (closures are re-created on every
-  // AppProvider render, so later calls see newer customers/trips/bills automatically).
+  // Reminder methods default to the real backend API. In VITE_REMINDER_DEMO=true builds every
+  // call routes through reminderStore (localStorage) instead so the Activity tab can be driven
+  // without the backend reminder migration being deployed. Each demo-mode call captures the
+  // live state at the moment it fires.
   const groupContext = () => ({ trips: allTrips, bills, customers });
 
   const fetchReminderSettings = async (): Promise<ReminderSettings> => {
-    const code = group?.code;
-    if (!code) throw new Error('Not signed in');
-    return reminderStore.getSettings(code);
+    if (REMINDER_DEMO_MODE) {
+      const code = group?.code;
+      if (!code) throw new Error('Not signed in');
+      return reminderStore.getSettings(code);
+    }
+    const resp = await apiRequest<{ settings: ReminderSettings }>('/api/reminders/settings');
+    return resp.settings;
   };
 
   const updateReminderSettings = async (patch: Partial<ReminderSettings>): Promise<ReminderSettings> => {
-    const code = group?.code;
-    if (!code) throw new Error('Not signed in');
-    return reminderStore.setSettings(code, patch);
+    if (REMINDER_DEMO_MODE) {
+      const code = group?.code;
+      if (!code) throw new Error('Not signed in');
+      return reminderStore.setSettings(code, patch);
+    }
+    const resp = await apiRequest<{ settings: ReminderSettings }>('/api/reminders/settings', {
+      method: 'PUT', body: patch,
+    });
+    return resp.settings;
   };
 
   const fetchReminderActivity = async (): Promise<ReminderActivity> => {
-    const code = group?.code;
-    if (!code) throw new Error('Not signed in');
-    return reminderStore.buildActivity(code, groupContext());
+    if (REMINDER_DEMO_MODE) {
+      const code = group?.code;
+      if (!code) throw new Error('Not signed in');
+      return reminderStore.buildActivity(code, groupContext());
+    }
+    return apiRequest<ReminderActivity>('/api/reminders/activity');
   };
 
   const updateCustomerReminder = async (
     customerId: string,
     patch: { reminderEnabled?: boolean; intervalDays?: number | null; useDefaultInterval?: boolean; optedOut?: boolean },
   ): Promise<Customer> => {
-    const code = group?.code;
-    if (!code) throw new Error('Not signed in');
-    reminderStore.setCustomerPrefs(code, customerId, patch, groupContext());
-    // Overlay the new prefs on the local customer so UI picks it up without a refetch.
-    setCustomers(prev => prev.map(c => (c.id === customerId ? reminderStore.overlayPrefsOnCustomer(code, c) : c)));
-    const found = customers.find(c => c.id === customerId);
-    if (!found) throw new Error('Customer not found');
-    return reminderStore.overlayPrefsOnCustomer(code, found);
+    if (REMINDER_DEMO_MODE) {
+      const code = group?.code;
+      if (!code) throw new Error('Not signed in');
+      reminderStore.setCustomerPrefs(code, customerId, patch, groupContext());
+      setCustomers(prev => prev.map(c => (c.id === customerId ? reminderStore.overlayPrefsOnCustomer(code, c) : c)));
+      const found = customers.find(c => c.id === customerId);
+      if (!found) throw new Error('Customer not found');
+      return reminderStore.overlayPrefsOnCustomer(code, found);
+    }
+    const resp = await apiRequest<{ customer: Customer }>(`/api/customers/${customerId}/reminder`, {
+      method: 'PATCH', body: patch,
+    });
+    setCustomers(prev => prev.map(c => (c.id === customerId ? resp.customer : c)));
+    return resp.customer;
   };
 
   const remindCustomerNow = async (customerId: string): Promise<void> => {
-    const code = group?.code;
-    if (!code) throw new Error('Not signed in');
-    reminderStore.remindNow(code, customerId, groupContext());
-    setCustomers(prev => prev.map(c => (c.id === customerId ? reminderStore.overlayPrefsOnCustomer(code, c) : c)));
+    if (REMINDER_DEMO_MODE) {
+      const code = group?.code;
+      if (!code) throw new Error('Not signed in');
+      reminderStore.remindNow(code, customerId, groupContext());
+      setCustomers(prev => prev.map(c => (c.id === customerId ? reminderStore.overlayPrefsOnCustomer(code, c) : c)));
+      return;
+    }
+    const resp = await apiRequest<{ customer: Customer }>(`/api/customers/${customerId}/remind-now`, { method: 'POST' });
+    setCustomers(prev => prev.map(c => (c.id === customerId ? resp.customer : c)));
   };
 
+  // Demo-mode simulators — stubbed in production because real send + check-in flow through the
+  // gateway adapter. The UI gates the buttons on REMINDER_DEMO_MODE too.
   const simulateReminderCheckIn = async (): Promise<void> => {
+    if (!REMINDER_DEMO_MODE) throw new Error('Simulators are only available in demo mode (VITE_REMINDER_DEMO=true).');
     const code = group?.code;
     if (!code) throw new Error('Not signed in');
     reminderStore.simulateDeviceCheckIn(code);
   };
 
   const simulateReminderSendAllDue = async (): Promise<{ sent: number; failed: number }> => {
+    if (!REMINDER_DEMO_MODE) throw new Error('Simulators are only available in demo mode (VITE_REMINDER_DEMO=true).');
     const code = group?.code;
     if (!code) throw new Error('Not signed in');
     const result = reminderStore.simulateSendAllDue(code, groupContext());
@@ -1275,6 +1294,7 @@ export const AppProvider = ({ children }: AppProviderProps) => {
         supportResetAdminPassword,
         forgotPassword, verifyResetOtp, resetPassword, updateMyEmail, changeMyPassword, resetDriverPassword,
         fetchReminderSettings, updateReminderSettings, fetchReminderActivity, updateCustomerReminder, remindCustomerNow,
+        reminderDemoMode: REMINDER_DEMO_MODE,
         simulateReminderCheckIn, simulateReminderSendAllDue,
         updateDriverSalary, fetchDriverFinance,
         addDriverTransaction, updateDriverTransaction, deleteDriverTransaction,

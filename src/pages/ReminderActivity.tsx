@@ -63,7 +63,7 @@ const StatCard = ({ label, value, color }: { label: string; value: number | stri
 
 const ReminderActivityPage = () => {
   const theme = useTheme();
-  const { fetchReminderActivity, updateReminderSettings, simulateReminderCheckIn, simulateReminderSendAllDue } = useAppContext();
+  const { fetchReminderActivity, updateReminderSettings, simulateReminderCheckIn, simulateReminderSendAllDue, reminderDemoMode } = useAppContext();
   const [simulating, setSimulating] = useState<'none' | 'check-in' | 'send'>('none');
   const [simMessage, setSimMessage] = useState<string>('');
   const [data, setData] = useState<ReminderActivity | null>(null);
@@ -224,8 +224,9 @@ const ReminderActivityPage = () => {
         {data.phone.error && (
           <Alert severity="error" sx={{ mt: 2 }}>Phone reports: {data.phone.error}</Alert>
         )}
-        {/* Local-only simulators — stand in for a real Android sender while the backend
-            reminder migration isn't deployed. Remove this block once a real phone is wired up. */}
+        {/* Demo-mode simulators — only shown when the app was built with VITE_REMINDER_DEMO=true.
+            In production the Activity tab reflects the real gateway + webhook state. */}
+        {reminderDemoMode && (
         <Box sx={{ mt: 2, pt: 2, borderTop: `1px dashed ${theme.palette.divider}`, display: 'flex', alignItems: 'center', gap: 1, flexWrap: 'wrap' }}>
           <Typography variant="caption" sx={{ color: 'text.secondary', mr: 1 }}>
             Dev tools (local mode):
@@ -274,6 +275,7 @@ const ReminderActivityPage = () => {
             <Typography variant="caption" sx={{ color: 'text.secondary', ml: 1 }}>{simMessage}</Typography>
           )}
         </Box>
+        )}
       </Paper>
 
       {/* Recent errors table — hidden when empty */}
