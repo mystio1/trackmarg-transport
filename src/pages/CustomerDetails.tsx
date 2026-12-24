@@ -62,6 +62,7 @@ import {
 import type { Trip } from '../types';
 import { useAppContext } from '../context/AppContext';
 import TripList from '../components/TripList';
+import CustomerReminderCard from '../components/CustomerReminderCard';
 import { DetailPageSkeleton } from '../components/Skeletons';
 import { useToast } from '../components/ToastProvider';
 import LoadingOverlay from '../components/LoadingOverlay';
@@ -1275,6 +1276,12 @@ ${branding?.footerNote || 'Thank you for your business!'}`;
           </Button>
         </Box>
       </Paper>
+
+{/* SMS payment-reminder preferences for this customer — managed inline rather than hidden
+    behind another dialog so the admin can see "next reminder in 3 days" next to the balance. */}
+<Box sx={{ mb: 4 }}>
+  <CustomerReminderCard customer={customer} />
+</Box>
 
 {/* Printable Bill Section — collapsed by default so the page isn't a wall of scrolling;
     expand it when you're actually ready to prep a bill for this customer. */}
