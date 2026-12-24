@@ -378,12 +378,25 @@ const ReminderActivityPage = () => {
 // preview). Deliberately not duplicated into /settings so there's one source of truth.
 const ReminderSettingsPanel = ({ onAfterSave }: { onAfterSave: () => void }) => {
   const theme = useTheme();
-  const { fetchReminderSettings, updateReminderSettings } = useAppContext();
+  const { fetchReminderSettings, updateReminderSettings, testGatewayConnection, sendTestGatewaySms } = useAppContext();
   const [defaultIntervalDays, setDefaultIntervalDays] = useState(7);
   const [windowStartMinutes, setWindowStartMinutes] = useState(540);
   const [windowEndMinutes, setWindowEndMinutes] = useState(1200);
   const [maxPerRun, setMaxPerRun] = useState(25);
   const [messageTemplate, setMessageTemplate] = useState('');
+  const [shopName, setShopName] = useState('');
+  // Gateway fields — password is write-only (empty box unless admin types a new one).
+  const [gatewayMode, setGatewayMode] = useState<'local' | 'cloud' | 'private' | ''>('');
+  const [gatewayBaseUrl, setGatewayBaseUrl] = useState('');
+  const [gatewayUsername, setGatewayUsername] = useState('');
+  const [gatewayPassword, setGatewayPassword] = useState('');
+  const [hasPassword, setHasPassword] = useState(false);
+  const [gatewaySim, setGatewaySim] = useState<number | ''>('');
+  const [webhookSecret, setWebhookSecret] = useState('');
+  const [testTarget, setTestTarget] = useState('');
+  const [testingConn, setTestingConn] = useState(false);
+  const [testingSms, setTestingSms] = useState(false);
+  const [testResult, setTestResult] = useState<{ type: 'success' | 'error'; text: string } | null>(null);
   const [saving, setSaving] = useState(false);
   const [message, setMessage] = useState<{ type: 'success' | 'error'; text: string } | null>(null);
 
@@ -395,19 +408,72 @@ const ReminderSettingsPanel = ({ onAfterSave }: { onAfterSave: () => void }) => 
       setWindowEndMinutes(s.windowEndMinutes);
       setMaxPerRun(s.maxPerRun);
       setMessageTemplate(s.messageTemplate);
+      setShopName(s.shopName || '');
+      setGatewayMode((s.gateway?.mode || '') as typeof gatewayMode);
+      setGatewayBaseUrl(s.gateway?.baseUrl || '');
+      setGatewayUsername(s.gateway?.username || '');
+      setHasPassword(Boolean(s.gateway?.hasPassword));
+      setGatewaySim(s.gateway?.simNumber ?? '');
+      setWebhookSecret(s.gateway?.webhookSecret || '');
     })().catch(() => { /* surfaced at the Activity page level */ });
   }, [fetchReminderSettings]);
 
   const save = async () => {
     setSaving(true); setMessage(null);
     try {
-      await updateReminderSettings({ defaultIntervalDays, windowStartMinutes, windowEndMinutes, maxPerRun, messageTemplate });
+      const patch: Parameters<typeof updateReminderSettings>[0] & Record<string, unknown> = {
+        defaultIntervalDays, windowStartMinutes, windowEndMinutes, maxPerRun, messageTemplate,
+      };
+      if (shopName !== '') (patch as Record<string, unknown>).shopName = shopName;
+      if (gatewayMode) (patch as Record<string, unknown>).gatewayMode = gatewayMode;
+      if (gatewayBaseUrl) (patch as Record<string, unknown>).gatewayBaseUrl = gatewayBaseUrl;
+      if (gatewayUsername) (patch as Record<string, unknown>).gatewayUsername = gatewayUsername;
+      if (gatewayPassword) (patch as Record<string, unknown>).gatewayPassword = gatewayPassword;
+      if (gatewaySim !== '') (patch as Record<string, unknown>).gatewaySimNumber = gatewaySim;
+      await updateReminderSettings(patch);
+      // Reload so the newly-generated webhookSecret shows up.
+      const s = await fetchReminderSettings();
+      setWebhookSecret(s.gateway?.webhookSecret || '');
+      setHasPassword(Boolean(s.gateway?.hasPassword));
+      setGatewayPassword('');
       setMessage({ type: 'success', text: 'Settings saved.' });
       onAfterSave();
     } catch (e) {
       setMessage({ type: 'error', text: e instanceof Error ? e.message : 'Could not save' });
     } finally {
       setSaving(false);
+    }
+  };
+
+  const testConn = async () => {
+    setTestingConn(true); setTestResult(null);
+    try {
+      // Test with the saved config (no body) unless the admin has typed a new password here.
+      const cfg = gatewayPassword
+        ? { mode: gatewayMode as 'local' | 'cloud' | 'private', baseUrl: gatewayBaseUrl, username: gatewayUsername, password: gatewayPassword, simNumber: gatewaySim === '' ? null : gatewaySim }
+        : undefined;
+      const result = await testGatewayConnection(cfg);
+      setTestResult(result.ok
+        ? { type: 'success', text: `Gateway responded OK${result.deviceInfo ? ' (device info received)' : ''}.` }
+        : { type: 'error', text: `Gateway: ${result.error ?? 'unknown error'}` });
+    } catch (e) {
+      setTestResult({ type: 'error', text: e instanceof Error ? e.message : 'Test failed' });
+    } finally {
+      setTestingConn(false);
+    }
+  };
+
+  const testSms = async () => {
+    setTestingSms(true); setTestResult(null);
+    try {
+      const r = await sendTestGatewaySms(testTarget);
+      setTestResult(r.ok
+        ? { type: 'success', text: `Test SMS queued. Gateway message id: ${r.gatewayMessageId ?? '—'}` }
+        : { type: 'error', text: `Send failed: ${r.error ?? 'unknown error'}` });
+    } catch (e) {
+      setTestResult({ type: 'error', text: e instanceof Error ? e.message : 'Test failed' });
+    } finally {
+      setTestingSms(false);
     }
   };
 
@@ -498,6 +564,111 @@ const ReminderSettingsPanel = ({ onAfterSave }: { onAfterSave: () => void }) => 
           <Typography variant="caption" sx={{ color: 'text.secondary', fontWeight: 700 }}>Preview</Typography>
           <Typography sx={{ mt: 0.5, fontFamily: 'monospace' }}>{preview || <em>(empty)</em>}</Typography>
         </Box>
+
+        {/* ── SMS Gateway block ─────────────────────────────────────────────── */}
+        <Box sx={{ pt: 2, borderTop: `1px solid ${theme.palette.divider}` }}>
+          <Typography variant="h6" sx={{ fontWeight: 700, mb: 1 }}>SMS Gateway (Android)</Typography>
+          <Typography variant="body2" sx={{ color: 'text.secondary', mb: 2 }}>
+            Install &quot;SMS Gateway for Android&quot; from <code>sms-gate.app</code> on your phone,
+            pick a connection mode, and paste the credentials shown in the app. See README
+            &quot;SMS Reminders (Android gateway)&quot; for the full setup.
+          </Typography>
+        </Box>
+        <Stack direction={{ xs: 'column', sm: 'row' }} spacing={2}>
+          <FormControl fullWidth size="small">
+            <InputLabel>Connection mode</InputLabel>
+            <Select
+              label="Connection mode"
+              value={gatewayMode}
+              onChange={e => setGatewayMode(e.target.value as 'local' | 'cloud' | 'private' | '')}
+            >
+              <MenuItem value=""><em>— not configured —</em></MenuItem>
+              <MenuItem value="local">Local (same LAN)</MenuItem>
+              <MenuItem value="cloud">Cloud (api.sms-gate.app)</MenuItem>
+              <MenuItem value="private">Private (self-hosted)</MenuItem>
+            </Select>
+          </FormControl>
+          <FormControl fullWidth size="small">
+            <InputLabel>SIM</InputLabel>
+            <Select
+              label="SIM"
+              value={gatewaySim}
+              onChange={e => {
+                const v = e.target.value as number | '';
+                setGatewaySim(v === '' ? '' : Number(v));
+              }}
+            >
+              <MenuItem value=""><em>— let phone pick —</em></MenuItem>
+              <MenuItem value={1}>SIM 1</MenuItem>
+              <MenuItem value={2}>SIM 2</MenuItem>
+            </Select>
+          </FormControl>
+        </Stack>
+        <Box
+          component="input"
+          placeholder="Base URL — e.g. http://192.168.1.42:8080 or https://api.sms-gate.app"
+          value={gatewayBaseUrl}
+          onChange={(e: React.ChangeEvent<HTMLInputElement>) => setGatewayBaseUrl(e.target.value)}
+          style={{
+            padding: 10, fontFamily: 'inherit', fontSize: 14,
+            border: `1px solid ${theme.palette.divider}`, borderRadius: 6,
+            background: theme.palette.background.default, color: theme.palette.text.primary,
+          }}
+        />
+        <Stack direction={{ xs: 'column', sm: 'row' }} spacing={2}>
+          <Box
+            component="input"
+            placeholder="Username"
+            value={gatewayUsername}
+            onChange={(e: React.ChangeEvent<HTMLInputElement>) => setGatewayUsername(e.target.value)}
+            style={{
+              flex: 1, padding: 10, fontFamily: 'inherit', fontSize: 14,
+              border: `1px solid ${theme.palette.divider}`, borderRadius: 6,
+              background: theme.palette.background.default, color: theme.palette.text.primary,
+            }}
+          />
+          <Box
+            component="input"
+            type="password"
+            placeholder={hasPassword ? '— password saved — type to change —' : 'Password'}
+            value={gatewayPassword}
+            onChange={(e: React.ChangeEvent<HTMLInputElement>) => setGatewayPassword(e.target.value)}
+            style={{
+              flex: 1, padding: 10, fontFamily: 'inherit', fontSize: 14,
+              border: `1px solid ${theme.palette.divider}`, borderRadius: 6,
+              background: theme.palette.background.default, color: theme.palette.text.primary,
+            }}
+          />
+        </Stack>
+        {webhookSecret && (
+          <Box sx={{ p: 2, bgcolor: 'action.hover', borderRadius: 1 }}>
+            <Typography variant="caption" sx={{ color: 'text.secondary', fontWeight: 700 }}>
+              Webhook signing key — paste this into the Android app under Settings &gt; Webhooks &gt; Signing Key
+            </Typography>
+            <Typography sx={{ mt: 0.5, fontFamily: 'monospace', wordBreak: 'break-all' }}>{webhookSecret}</Typography>
+          </Box>
+        )}
+        <Stack direction={{ xs: 'column', sm: 'row' }} spacing={1} alignItems="center">
+          <Button variant="outlined" size="small" onClick={testConn} disabled={testingConn}>
+            {testingConn ? 'Testing…' : 'Test connection'}
+          </Button>
+          <Box
+            component="input"
+            placeholder="+91… (test SMS target)"
+            value={testTarget}
+            onChange={(e: React.ChangeEvent<HTMLInputElement>) => setTestTarget(e.target.value)}
+            style={{
+              flex: 1, padding: 8, fontFamily: 'inherit', fontSize: 14,
+              border: `1px solid ${theme.palette.divider}`, borderRadius: 6,
+              background: theme.palette.background.default, color: theme.palette.text.primary,
+            }}
+          />
+          <Button variant="outlined" size="small" onClick={testSms} disabled={testingSms || !testTarget}>
+            {testingSms ? 'Sending…' : 'Send test SMS'}
+          </Button>
+        </Stack>
+        {testResult && <Alert severity={testResult.type}>{testResult.text}</Alert>}
+
         <Box>
           <Button variant="contained" onClick={save} disabled={saving} sx={{ color: 'primary.contrastText', fontWeight: 800 }}>
             {saving ? 'Saving…' : 'Save settings'}

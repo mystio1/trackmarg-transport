@@ -202,6 +202,10 @@ interface AppContextType {
     patch: { reminderEnabled?: boolean; intervalDays?: number | null; useDefaultInterval?: boolean; optedOut?: boolean },
   ) => Promise<Customer>;
   remindCustomerNow: (customerId: string) => Promise<void>;
+  testGatewayConnection: (
+    cfg?: { mode: 'local' | 'cloud' | 'private'; baseUrl: string; username: string; password: string; simNumber?: number | null },
+  ) => Promise<{ ok: boolean; error?: string; deviceInfo?: unknown }>;
+  sendTestGatewaySms: (to: string, text?: string) => Promise<{ ok: boolean; error?: string; gatewayMessageId?: string }>;
   // Demo-mode only — available when VITE_REMINDER_DEMO=true. In production these throw.
   reminderDemoMode: boolean;
   simulateReminderCheckIn: () => Promise<void>;
@@ -786,6 +790,20 @@ export const AppProvider = ({ children }: AppProviderProps) => {
     setCustomers(prev => prev.map(c => (c.id === customerId ? resp.customer : c)));
   };
 
+  const testGatewayConnection: AppContextType['testGatewayConnection'] = async (cfg) => {
+    if (REMINDER_DEMO_MODE) return { ok: true, deviceInfo: { demo: true } };
+    return apiRequest<{ ok: boolean; error?: string; deviceInfo?: unknown }>('/api/reminders/test-connection', {
+      method: 'POST', body: cfg ?? {},
+    });
+  };
+
+  const sendTestGatewaySms = async (to: string, text?: string) => {
+    if (REMINDER_DEMO_MODE) return { ok: true, gatewayMessageId: 'demo' };
+    return apiRequest<{ ok: boolean; error?: string; gatewayMessageId?: string }>('/api/reminders/test-sms', {
+      method: 'POST', body: { to, text },
+    });
+  };
+
   // Demo-mode simulators — stubbed in production because real send + check-in flow through the
   // gateway adapter. The UI gates the buttons on REMINDER_DEMO_MODE too.
   const simulateReminderCheckIn = async (): Promise<void> => {
@@ -1294,6 +1312,7 @@ export const AppProvider = ({ children }: AppProviderProps) => {
         supportResetAdminPassword,
         forgotPassword, verifyResetOtp, resetPassword, updateMyEmail, changeMyPassword, resetDriverPassword,
         fetchReminderSettings, updateReminderSettings, fetchReminderActivity, updateCustomerReminder, remindCustomerNow,
+        testGatewayConnection, sendTestGatewaySms,
         reminderDemoMode: REMINDER_DEMO_MODE,
         simulateReminderCheckIn, simulateReminderSendAllDue,
         updateDriverSalary, fetchDriverFinance,
