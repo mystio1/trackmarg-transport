@@ -13,6 +13,7 @@ import { customersRouter } from './customers.routes.js';
 import { tripsRouter } from './trips.routes.js';
 import { tripEditRequestsRouter } from './tripEditRequests.routes.js';
 import { vehiclesRouter } from './vehicles.routes.js';
+import { remindersRouter } from './reminders.routes.js';
 import { requireAuth, blockIfFrozen } from '../middleware/auth.js';
 import { notFound } from '../middleware/errorHandler.js';
 import { checkDbBreaker } from '../middleware/dbCircuitBreaker.js';
@@ -45,5 +46,6 @@ apiRouter.use('/customers', customersRouter);
 apiRouter.use('/trips', tripsRouter);
 apiRouter.use('/trip-edit-requests', tripEditRequestsRouter);
 apiRouter.use('/vehicles', vehiclesRouter);
+apiRouter.use('/reminders', remindersRouter);
 
 apiRouter.use(notFound);

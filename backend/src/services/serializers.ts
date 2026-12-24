@@ -5,6 +5,7 @@
 import type {
   User, Group, Customer, AdvanceEntry, Trip, Bill, BillTripLine, Vehicle, VehicleDocument, VehicleMaintenance,
   TripEditRequest, DriverTransaction, DriverTransactionCategory, Prisma,
+  ReminderSettings, ReminderLog, SystemEvent,
 } from '@prisma/client';
 
 function dec(value: Prisma.Decimal | number): number {
@@ -81,8 +82,57 @@ export function serializeCustomer(
     gstNumber: customer.gstNumber || undefined,
     advanceBalance: dec(customer.advanceBalance),
     advanceHistory: (customer.advanceEntries || []).map(serializeAdvanceEntry),
+    // Reminder fields — intervalDays is null when the customer inherits the group default.
+    // The frontend shows "Default (X days)" in that case.
+    reminderEnabled: customer.reminderEnabled,
+    intervalDays: customer.intervalDays,
+    optedOut: customer.optedOut,
+    lastRemindedAt: iso(customer.lastRemindedAt),
+    nextRemindedAt: iso(customer.nextRemindedAt),
     createdAt: customer.createdAt.toISOString(),
     updatedAt: customer.updatedAt.toISOString(),
+  };
+}
+
+export function serializeReminderSettings(s: ReminderSettings) {
+  return {
+    remindersEnabled: s.remindersEnabled,
+    defaultIntervalDays: s.defaultIntervalDays,
+    windowStartMinutes: s.windowStartMinutes,
+    windowEndMinutes: s.windowEndMinutes,
+    maxPerRun: s.maxPerRun,
+    messageTemplate: s.messageTemplate,
+    deviceName: s.deviceName || undefined,
+    deviceSim: s.deviceSim || undefined,
+    deviceAppVersion: s.deviceAppVersion || undefined,
+    deviceLastSeenAt: iso(s.deviceLastSeenAt),
+    deviceError: s.deviceError || undefined,
+    lastRunAt: iso(s.lastRunAt),
+    lastRunSummary: s.lastRunSummary || undefined,
+  };
+}
+
+export function serializeReminderLog(log: ReminderLog & { customerName?: string | null }) {
+  return {
+    id: log.id,
+    customerId: log.customerId || undefined,
+    customerName: log.customerName || undefined,
+    toPhone: log.toPhone,
+    sender: log.sender,
+    message: log.message,
+    status: log.status,
+    error: log.error || undefined,
+    createdAt: log.createdAt.toISOString(),
+  };
+}
+
+export function serializeSystemEvent(event: SystemEvent) {
+  return {
+    id: event.id,
+    level: event.level,
+    source: event.source,
+    message: event.message,
+    createdAt: event.createdAt.toISOString(),
   };
 }
 
