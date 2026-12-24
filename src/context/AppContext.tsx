@@ -11,6 +11,8 @@ import type {
   DriverTransactionCategory,
   DriverMonthSalary,
   DriverLifetimeSalary,
+  ReminderActivity,
+  ReminderSettings,
   SavedBill,
   SupportBusinessSummary,
   Trip,
@@ -184,6 +186,16 @@ interface AppContextType {
   updateMyEmail: (email: string) => Promise<void>;
   changeMyPassword: (currentPassword: string, newPassword: string) => Promise<void>;
   resetDriverPassword: (driverId: string, newPassword: string) => Promise<void>;
+  // Payment reminders — all admin-only, 423 ACCOUNT_FROZEN surfaces as an ApiError like every
+  // other mutation when the tenant is frozen by support.
+  fetchReminderSettings: () => Promise<ReminderSettings>;
+  updateReminderSettings: (patch: Partial<ReminderSettings>) => Promise<ReminderSettings>;
+  fetchReminderActivity: () => Promise<ReminderActivity>;
+  updateCustomerReminder: (
+    customerId: string,
+    patch: { reminderEnabled?: boolean; intervalDays?: number | null; useDefaultInterval?: boolean; optedOut?: boolean },
+  ) => Promise<Customer>;
+  remindCustomerNow: (customerId: string) => Promise<void>;
   updateDriverSalary: (driverId: string, baseSalary: number, joiningDate?: string | null) => Promise<void>;
   fetchDriverFinance: (
     driverId: string,
@@ -671,6 +683,39 @@ export const AppProvider = ({ children }: AppProviderProps) => {
       method: 'POST',
       body: { newPassword },
     });
+  };
+
+  // ── Payment reminders ──────────────────────────────────────────────────────
+  const fetchReminderSettings = async (): Promise<ReminderSettings> => {
+    const result = await apiRequest<{ settings: ReminderSettings }>('/api/reminders/settings');
+    return result.settings;
+  };
+
+  const updateReminderSettings = async (patch: Partial<ReminderSettings>): Promise<ReminderSettings> => {
+    const result = await apiRequest<{ settings: ReminderSettings }>('/api/reminders/settings', {
+      method: 'PUT', body: patch,
+    });
+    return result.settings;
+  };
+
+  const fetchReminderActivity = async (): Promise<ReminderActivity> => {
+    return apiRequest<ReminderActivity>('/api/reminders/activity');
+  };
+
+  const updateCustomerReminder = async (
+    customerId: string,
+    patch: { reminderEnabled?: boolean; intervalDays?: number | null; useDefaultInterval?: boolean; optedOut?: boolean },
+  ): Promise<Customer> => {
+    const result = await apiRequest<{ customer: Customer }>(`/api/customers/${customerId}/reminder`, {
+      method: 'PATCH', body: patch,
+    });
+    // Sync local customers list so the UI picks up the change without waiting on SSE.
+    setCustomers(prev => prev.map(c => (c.id === customerId ? { ...c, ...result.customer } : c)));
+    return result.customer;
+  };
+
+  const remindCustomerNow = async (customerId: string): Promise<void> => {
+    await apiRequest<{ ok: boolean }>(`/api/customers/${customerId}/remind-now`, { method: 'POST' });
   };
 
   const updateDriverSalary = async (driverId: string, baseSalary: number, joiningDate?: string | null): Promise<void> => {
@@ -1162,6 +1207,7 @@ export const AppProvider = ({ children }: AppProviderProps) => {
         supportLogin, supportListBusinesses, supportAccessBusiness, supportSetFrozen, supportSetLimits,
         supportResetAdminPassword,
         forgotPassword, verifyResetOtp, resetPassword, updateMyEmail, changeMyPassword, resetDriverPassword,
+        fetchReminderSettings, updateReminderSettings, fetchReminderActivity, updateCustomerReminder, remindCustomerNow,
         updateDriverSalary, fetchDriverFinance,
         addDriverTransaction, updateDriverTransaction, deleteDriverTransaction,
         refreshData,

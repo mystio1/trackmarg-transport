@@ -19,8 +19,88 @@ export interface Customer {
   gstNumber?: string;
   advanceBalance?: number;
   advanceHistory?: AdvancePayment[];
+  // Payment-reminder fields (see src/pages/ReminderActivity.tsx and
+  // src/components/CustomerReminderControls.tsx). intervalDays null = inherit the group default.
+  reminderEnabled?: boolean;
+  intervalDays?: number | null;
+  optedOut?: boolean;
+  lastRemindedAt?: string;
+  nextRemindedAt?: string;
   createdAt?: string;
   updatedAt?: string;
+}
+
+// Payment reminder types (wire shapes from backend/src/services/serializers.ts).
+export interface ReminderSettings {
+  remindersEnabled: boolean;
+  defaultIntervalDays: number;
+  windowStartMinutes: number;
+  windowEndMinutes: number;
+  maxPerRun: number;
+  messageTemplate: string;
+  deviceName?: string;
+  deviceSim?: string;
+  deviceAppVersion?: string;
+  deviceLastSeenAt?: string;
+  deviceError?: string;
+  lastRunAt?: string;
+  lastRunSummary?: string;
+}
+
+export type ReminderStatusCode = 'OFF' | 'NO_PHONE' | 'PHONE_OFFLINE' | 'ERROR' | 'WAITING' | 'RUNNING';
+
+export interface ReminderLog {
+  id: string;
+  customerId?: string;
+  customerName?: string;
+  toPhone: string;
+  sender: string;
+  message: string;
+  status: 'SENT' | 'FAILED';
+  error?: string;
+  createdAt: string;
+}
+
+export interface SystemEvent {
+  id: string;
+  level: 'INFO' | 'WARN' | 'ERROR';
+  source: 'DEVICE' | 'SYSTEM' | 'ADMIN';
+  message: string;
+  createdAt: string;
+}
+
+export type ReminderFeedRow =
+  | { kind: 'sms'; createdAt: string; log: ReminderLog }
+  | { kind: 'event'; createdAt: string; event: SystemEvent };
+
+export interface ReminderActivity {
+  status: {
+    code: ReminderStatusCode;
+    message: string;
+    remindersEnabled: boolean;
+    inWindow: boolean;
+    window: { startMinutes: number; endMinutes: number; startIst: string; endIst: string };
+  };
+  phone: {
+    name: string | null;
+    sim: string | null;
+    online: boolean;
+    lastSeen: string | null;
+    error: string | null;
+    nextCheckApproxMinutes: number;
+    lastRunAt: string | null;
+    lastRunSummary: string | null;
+    appVersion: string | null;
+  };
+  stats: {
+    sentToday: number;
+    failedToday: number;
+    dueNow: number;
+    dueNext24h: number;
+    customersPaused: number;
+  };
+  errors: ReminderLog[];
+  feed: ReminderFeedRow[];
 }
 
 export type UserRole = 'admin' | 'driver';
