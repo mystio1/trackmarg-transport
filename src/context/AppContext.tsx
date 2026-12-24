@@ -182,6 +182,7 @@ interface AppContextType {
   verifyResetOtp: (phone: string, groupCode: string, otp: string) => Promise<void>;
   resetPassword: (phone: string, groupCode: string, otp: string, newPassword: string) => Promise<void>;
   updateMyEmail: (email: string) => Promise<void>;
+  changeMyPassword: (currentPassword: string, newPassword: string) => Promise<void>;
   resetDriverPassword: (driverId: string, newPassword: string) => Promise<void>;
   updateDriverSalary: (driverId: string, baseSalary: number, joiningDate?: string | null) => Promise<void>;
   fetchDriverFinance: (
@@ -652,6 +653,17 @@ export const AppProvider = ({ children }: AppProviderProps) => {
   const updateMyEmail = async (email: string): Promise<void> => {
     const result = await apiRequest<{ user: AppUser }>('/api/me', { method: 'PATCH', body: { email } });
     setUser(result.user);
+  };
+
+  // Self-service password change. The server revokes every session (including this one) on
+  // success, so the follow-up /api/me refresh — or the next data fetch — will 401 and the app
+  // will drop to the login screen. The caller catches and surfaces any 400 from the server
+  // (wrong current password, too short, same as old) before we get here.
+  const changeMyPassword = async (currentPassword: string, newPassword: string): Promise<void> => {
+    await apiRequest<{ ok: boolean }>('/api/me/change-password', {
+      method: 'POST',
+      body: { currentPassword, newPassword },
+    });
   };
 
   const resetDriverPassword = async (driverId: string, newPassword: string): Promise<void> => {
@@ -1149,7 +1161,7 @@ export const AppProvider = ({ children }: AppProviderProps) => {
         login, signup, logout,
         supportLogin, supportListBusinesses, supportAccessBusiness, supportSetFrozen, supportSetLimits,
         supportResetAdminPassword,
-        forgotPassword, verifyResetOtp, resetPassword, updateMyEmail, resetDriverPassword,
+        forgotPassword, verifyResetOtp, resetPassword, updateMyEmail, changeMyPassword, resetDriverPassword,
         updateDriverSalary, fetchDriverFinance,
         addDriverTransaction, updateDriverTransaction, deleteDriverTransaction,
         refreshData,

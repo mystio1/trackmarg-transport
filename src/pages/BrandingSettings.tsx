@@ -1,13 +1,13 @@
 import { useEffect, useState } from 'react';
 import type { ChangeEvent } from 'react';
 import {
-  Alert, Box, Button, Dialog, DialogContent, DialogTitle, Divider, GridLegacy as Grid, Paper, Stack, TextField, Typography, IconButton,
+  Alert, Box, Button, Dialog, DialogContent, DialogTitle, Divider, GridLegacy as Grid, InputAdornment, Paper, Stack, TextField, Typography, IconButton,
   FormControl, InputLabel, Select, MenuItem, useTheme, useMediaQuery,
 } from '@mui/material';
 import type { SelectChangeEvent } from '@mui/material';
 import {
   Save, Add, Delete, AccountBalance, Close,
-  PhotoCamera, AutoFixHigh, Security, Image as ImageIcon, QrCode2, Receipt,
+  PhotoCamera, AutoFixHigh, Security, Image as ImageIcon, QrCode2, Receipt, LockReset, Visibility, VisibilityOff,
 } from '@mui/icons-material';
 import { useAppContext } from '../context/AppContext';
 import type { Branding, BankAccount } from '../types';
@@ -174,7 +174,7 @@ const BrandingSettings = () => {
   const theme = useTheme();
   const isMobile = useMediaQuery(theme.breakpoints.down('sm'));
   const toast = useToast();
-  const { branding, updateBranding, user, updateMyEmail } = useAppContext();
+  const { branding, updateBranding, user, updateMyEmail, changeMyPassword, logout } = useAppContext();
   const [form, setForm] = useState<Branding>(EMPTY);
   const [saving, setSaving] = useState(false);
   const [message, setMessage] = useState<{ type: 'success' | 'error'; text: string } | null>(null);
@@ -183,6 +183,13 @@ const BrandingSettings = () => {
   const [recoveryEmail, setRecoveryEmail] = useState(user?.email || '');
   const [savingEmail, setSavingEmail] = useState(false);
   const [emailMessage, setEmailMessage] = useState<{ type: 'success' | 'error'; text: string } | null>(null);
+  const [currentPasswordInput, setCurrentPasswordInput] = useState('');
+  const [newPasswordInput, setNewPasswordInput] = useState('');
+  const [confirmPasswordInput, setConfirmPasswordInput] = useState('');
+  const [showCurrentPassword, setShowCurrentPassword] = useState(false);
+  const [showNewPassword, setShowNewPassword] = useState(false);
+  const [changingPassword, setChangingPassword] = useState(false);
+  const [passwordMessage, setPasswordMessage] = useState<{ type: 'success' | 'error'; text: string } | null>(null);
   const [headerImageProcessing, setHeaderImageProcessing] = useState<HeaderImageField | null>(null);
   const [headerImageError, setHeaderImageError] = useState('');
   const [cropTarget, setCropTarget] = useState<{ field: HeaderImageField; image: HTMLImageElement } | null>(null);
@@ -208,6 +215,46 @@ const BrandingSettings = () => {
       setEmailMessage({ type: 'error', text: error instanceof Error ? error.message : 'Could not save' });
     } finally {
       setSavingEmail(false);
+    }
+  };
+
+  // Validate client-side first so an obvious typo (too short, mismatch) doesn't need a round
+  // trip, then let the server's verifyPassword be the real source of truth on "current password
+  // correct?". On success the server revokes every session for this user (same pattern as
+  // /auth/reset-password), so we immediately drop to the login screen — logout() clears local
+  // state cleanly and navigates home.
+  const handleChangePassword = async () => {
+    setPasswordMessage(null);
+    if (!currentPasswordInput) {
+      setPasswordMessage({ type: 'error', text: 'Enter your current password.' });
+      return;
+    }
+    if (newPasswordInput.length < 6) {
+      setPasswordMessage({ type: 'error', text: 'New password must be at least 6 characters.' });
+      return;
+    }
+    if (newPasswordInput !== confirmPasswordInput) {
+      setPasswordMessage({ type: 'error', text: 'New password and confirmation do not match.' });
+      return;
+    }
+    if (newPasswordInput === currentPasswordInput) {
+      setPasswordMessage({ type: 'error', text: 'New password must be different from your current one.' });
+      return;
+    }
+    setChangingPassword(true);
+    try {
+      await changeMyPassword(currentPasswordInput, newPasswordInput);
+      setCurrentPasswordInput('');
+      setNewPasswordInput('');
+      setConfirmPasswordInput('');
+      toast.success('Password changed. Please sign in again with your new password.');
+      // Every session for this user was revoked server-side — drop to the login screen cleanly
+      // instead of waiting for the next request to 401 out from under them.
+      await logout();
+    } catch (error) {
+      setPasswordMessage({ type: 'error', text: error instanceof Error ? error.message : 'Could not change password' });
+    } finally {
+      setChangingPassword(false);
     }
   };
 
@@ -334,6 +381,82 @@ const BrandingSettings = () => {
             >
               {savingEmail ? 'Saving...' : 'Save Email'}
             </Button>
+          </Stack>
+
+          <Divider sx={{ my: 3 }} />
+
+          <Box sx={{ display: 'flex', alignItems: 'center', gap: 1, mb: 1 }}>
+            <LockReset sx={{ color: '#F0B90B', fontSize: 20 }} />
+            <Typography variant="subtitle1" sx={{ color: 'text.primary', fontWeight: 700 }}>Change Password</Typography>
+          </Box>
+          <Typography variant="body2" sx={{ color: 'text.secondary', mb: 2 }}>
+            You'll be signed out of every device on this account after the change — sign in again with the new password.
+          </Typography>
+          {passwordMessage && <Alert severity={passwordMessage.type} sx={{ mb: 2 }}>{passwordMessage.text}</Alert>}
+          <Stack spacing={2}>
+            <TextField
+              label="Current Password"
+              type={showCurrentPassword ? 'text' : 'password'}
+              value={currentPasswordInput}
+              onChange={e => setCurrentPasswordInput(e.target.value)}
+              fullWidth
+              autoComplete="current-password"
+              InputProps={{
+                endAdornment: (
+                  <InputAdornment position="end">
+                    <IconButton size="small" onClick={() => setShowCurrentPassword(v => !v)} edge="end">
+                      {showCurrentPassword ? <VisibilityOff fontSize="small" /> : <Visibility fontSize="small" />}
+                    </IconButton>
+                  </InputAdornment>
+                ),
+              }}
+            />
+            <Stack direction={{ xs: 'column', sm: 'row' }} spacing={2}>
+              <TextField
+                label="New Password"
+                type={showNewPassword ? 'text' : 'password'}
+                value={newPasswordInput}
+                onChange={e => setNewPasswordInput(e.target.value)}
+                fullWidth
+                autoComplete="new-password"
+                helperText="At least 6 characters"
+                InputProps={{
+                  endAdornment: (
+                    <InputAdornment position="end">
+                      <IconButton size="small" onClick={() => setShowNewPassword(v => !v)} edge="end">
+                        {showNewPassword ? <VisibilityOff fontSize="small" /> : <Visibility fontSize="small" />}
+                      </IconButton>
+                    </InputAdornment>
+                  ),
+                }}
+              />
+              <TextField
+                label="Confirm New Password"
+                type={showNewPassword ? 'text' : 'password'}
+                value={confirmPasswordInput}
+                onChange={e => setConfirmPasswordInput(e.target.value)}
+                onKeyDown={e => e.key === 'Enter' && !changingPassword && handleChangePassword()}
+                fullWidth
+                autoComplete="new-password"
+                error={confirmPasswordInput.length > 0 && confirmPasswordInput !== newPasswordInput}
+                helperText={confirmPasswordInput.length > 0 && confirmPasswordInput !== newPasswordInput ? 'Does not match' : ' '}
+              />
+            </Stack>
+            <Box>
+              <Button
+                variant="contained"
+                onClick={handleChangePassword}
+                disabled={
+                  changingPassword ||
+                  !currentPasswordInput ||
+                  newPasswordInput.length < 6 ||
+                  newPasswordInput !== confirmPasswordInput
+                }
+                sx={{ color: 'primary.contrastText', fontWeight: 800 }}
+              >
+                {changingPassword ? 'Changing...' : 'Change Password'}
+              </Button>
+            </Box>
           </Stack>
         </Paper>
       )}
