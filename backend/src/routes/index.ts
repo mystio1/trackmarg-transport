@@ -14,6 +14,7 @@ import { tripsRouter } from './trips.routes.js';
 import { tripEditRequestsRouter } from './tripEditRequests.routes.js';
 import { vehiclesRouter } from './vehicles.routes.js';
 import { remindersRouter } from './reminders.routes.js';
+import { remindersWebhookRouter } from './remindersWebhook.routes.js';
 import { requireAuth, blockIfFrozen } from '../middleware/auth.js';
 import { notFound } from '../middleware/errorHandler.js';
 import { checkDbBreaker } from '../middleware/dbCircuitBreaker.js';
@@ -28,6 +29,9 @@ apiRouter.use('/auth', authRouter);
 // Cross-tenant, password-gated — deliberately mounted here, before the per-business
 // requireAuth() gate below, since it verifies its own separate support token instead.
 apiRouter.use('/support', supportRouter);
+// Gateway webhook — no session auth, HMAC-signed by the gateway's shared secret. Mounted BEFORE
+// requireAuth so a Bearer token isn't needed; the handler verifies the X-Signature header.
+apiRouter.use('/reminders/webhooks', remindersWebhookRouter);
 
 // Everything below requires a valid session token.
 apiRouter.use(requireAuth());

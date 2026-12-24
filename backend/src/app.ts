@@ -31,7 +31,15 @@ export function buildApp(): Express {
   // credentials the way it would for cookie-based auth. Matches backend/server.mjs's existing
   // Access-Control-Allow-Origin: * on every response.
   app.use(cors());
-  app.use(express.json({ limit: '4mb' }));
+  // Capture the raw request body alongside JSON parsing so the gateway-webhook handler can verify
+  // the HMAC signature over the exact bytes the gateway signed. Only the webhook route reads
+  // req.rawBody; everything else ignores it.
+  app.use(express.json({
+    limit: '4mb',
+    verify: (req, _res, buf) => {
+      (req as express.Request & { rawBody?: Buffer }).rawBody = Buffer.from(buf);
+    },
+  }));
 
   app.use('/api', apiRouter);
   mountStatic(app);
