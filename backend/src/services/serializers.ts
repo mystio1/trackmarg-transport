@@ -102,13 +102,26 @@ export function serializeReminderSettings(s: ReminderSettings) {
     windowEndMinutes: s.windowEndMinutes,
     maxPerRun: s.maxPerRun,
     messageTemplate: s.messageTemplate,
-    deviceName: s.deviceName || undefined,
-    deviceSim: s.deviceSim || undefined,
-    deviceAppVersion: s.deviceAppVersion || undefined,
-    deviceLastSeenAt: iso(s.deviceLastSeenAt),
-    deviceError: s.deviceError || undefined,
-    lastRunAt: iso(s.lastRunAt),
-    lastRunSummary: s.lastRunSummary || undefined,
+    shopName: s.shopName || undefined,
+    // Gateway — the password is write-only. We expose whether one is set so the UI can show
+    // "password saved" vs. "no password", and the webhook secret so the admin can paste it into
+    // the Android app's Settings > Webhooks > Signing Key field.
+    gateway: {
+      mode: s.gatewayMode,
+      baseUrl: s.gatewayBaseUrl || undefined,
+      username: s.gatewayUsername || undefined,
+      hasPassword: Boolean(s.gatewayPasswordEnc),
+      simNumber: s.gatewaySimNumber ?? null,
+      webhookSecret: s.webhookSecret || undefined,
+      encryptionPassphraseSet: Boolean(s.encryptionPassphrase),
+    },
+    health: {
+      lastOkAt: iso(s.lastOkAt),
+      lastError: s.lastError || undefined,
+      lastErrorAt: iso(s.lastErrorAt),
+      lastRunAt: iso(s.lastRunAt),
+      lastRunSummary: s.lastRunSummary || undefined,
+    },
   };
 }
 
@@ -121,8 +134,11 @@ export function serializeReminderLog(log: ReminderLog & { customerName?: string 
     sender: log.sender,
     message: log.message,
     status: log.status,
+    gatewayMessageId: log.gatewayMessageId || undefined,
+    attempts: log.attempts,
     error: log.error || undefined,
     createdAt: log.createdAt.toISOString(),
+    updatedAt: log.updatedAt.toISOString(),
   };
 }
 

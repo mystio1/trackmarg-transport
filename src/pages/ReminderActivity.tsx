@@ -5,7 +5,7 @@ import {
   ToggleButton, ToggleButtonGroup, Tooltip, Typography, useTheme,
 } from '@mui/material';
 import {
-  CheckCircle, Error as ErrorIcon, HourglassEmpty, PhoneAndroid, PhoneDisabled, PowerSettingsNew, Refresh, Warning,
+  CheckCircle, CloudOff, Error as ErrorIcon, HourglassEmpty, PhoneAndroid, PowerSettingsNew, Refresh, Settings as SettingsIcon, Warning,
 } from '@mui/icons-material';
 import { useAppContext } from '../context/AppContext';
 import type { ReminderActivity, ReminderStatusCode } from '../types';
@@ -16,13 +16,15 @@ type FeedFilter = 'all' | 'sms' | 'errors' | 'system';
 
 // Hand-coded Binance palette matches the rest of the app — light-mode friendly too.
 const STATUS_STYLE: Record<ReminderStatusCode, { bg: string; fg: string; icon: ReactNode; label: string }> = {
-  RUNNING:       { bg: 'rgba(14,203,129,0.12)', fg: '#0ECB81', icon: <CheckCircle />,     label: 'Running' },
-  WAITING:       { bg: 'rgba(33,150,243,0.12)', fg: '#2196F3', icon: <HourglassEmpty />,  label: 'Waiting' },
-  OFF:           { bg: 'rgba(160,166,178,0.15)', fg: '#A0A6B2', icon: <PowerSettingsNew />, label: 'Off' },
-  NO_PHONE:      { bg: 'rgba(160,166,178,0.15)', fg: '#A0A6B2', icon: <PhoneDisabled />,  label: 'No phone' },
-  PHONE_OFFLINE: { bg: 'rgba(240,185,11,0.15)',  fg: '#F0B90B', icon: <Warning />,        label: 'Phone offline' },
-  ERROR:         { bg: 'rgba(246,70,93,0.12)',   fg: '#F6465D', icon: <ErrorIcon />,      label: 'Error' },
+  RUNNING:         { bg: 'rgba(14,203,129,0.12)', fg: '#0ECB81', icon: <CheckCircle />,       label: 'Running' },
+  WAITING:         { bg: 'rgba(33,150,243,0.12)', fg: '#2196F3', icon: <HourglassEmpty />,    label: 'Waiting' },
+  OFF:             { bg: 'rgba(160,166,178,0.15)', fg: '#A0A6B2', icon: <PowerSettingsNew />,  label: 'Off' },
+  NOT_CONFIGURED:  { bg: 'rgba(160,166,178,0.15)', fg: '#A0A6B2', icon: <SettingsIcon />,      label: 'Not configured' },
+  GATEWAY_DOWN:    { bg: 'rgba(246,70,93,0.12)',  fg: '#F6465D', icon: <CloudOff />,          label: 'Gateway down' },
+  GATEWAY_ERROR:   { bg: 'rgba(246,70,93,0.12)',  fg: '#F6465D', icon: <ErrorIcon />,         label: 'Gateway error' },
 };
+// Silence unused-import warnings when some icons are only used at runtime.
+void Warning;
 
 // Relative "5 min ago" / "2 h ago" without pulling in another date lib — matches the project's
 // existing lightweight approach (see src/utils/reminderTime.ts would have been it, but inlined
@@ -170,59 +172,55 @@ const ReminderActivityPage = () => {
       {/* Stat cards */}
       <Stack direction={{ xs: 'column', sm: 'row' }} spacing={2} useFlexGap sx={{ flexWrap: 'wrap' }}>
         <StatCard label="Sent today"       value={data.stats.sentToday} color="#0ECB81" />
+        <StatCard label="Delivered today"  value={data.stats.deliveredToday} color="#0ECB81" />
         <StatCard label="Failed today"     value={data.stats.failedToday} color={data.stats.failedToday > 0 ? '#F6465D' : undefined} />
         <StatCard label="Due now"          value={data.stats.dueNow} />
         <StatCard label="Due in next 24 h" value={data.stats.dueNext24h} />
         <StatCard label="Customers paused" value={data.stats.customersPaused} />
       </Stack>
 
-      {/* Sender phone card */}
+      {/* Gateway card — shows the SMS Gateway for Android connection health */}
       <Paper elevation={0} sx={{ p: 3, border: `1px solid ${theme.palette.divider}` }}>
         <Box sx={{ display: 'flex', alignItems: 'center', gap: 1, mb: 2 }}>
           <PhoneAndroid sx={{ color: '#F0B90B' }} />
-          <Typography variant="h6" sx={{ fontWeight: 700 }}>Sender phone</Typography>
+          <Typography variant="h6" sx={{ fontWeight: 700 }}>Gateway</Typography>
           <Chip
             size="small"
-            label={data.phone.online ? 'Online' : 'Offline'}
+            label={data.gateway.online ? 'Online' : 'Offline'}
             sx={{
               ml: 1, fontWeight: 700,
-              bgcolor: data.phone.online ? 'rgba(14,203,129,0.12)' : 'rgba(160,166,178,0.15)',
-              color: data.phone.online ? '#0ECB81' : '#A0A6B2',
+              bgcolor: data.gateway.online ? 'rgba(14,203,129,0.12)' : 'rgba(160,166,178,0.15)',
+              color: data.gateway.online ? '#0ECB81' : '#A0A6B2',
             }}
           />
+          {data.gateway.mode && (
+            <Chip size="small" label={data.gateway.mode} sx={{ ml: 1, fontWeight: 600 }} />
+          )}
         </Box>
         <Stack direction={{ xs: 'column', sm: 'row' }} spacing={3} useFlexGap sx={{ flexWrap: 'wrap' }}>
-          <Box sx={{ minWidth: 180 }}>
-            <Typography variant="caption" sx={{ color: 'text.secondary' }}>Phone</Typography>
-            <Typography sx={{ fontWeight: 600 }}>{data.phone.name || '—'}</Typography>
-          </Box>
           <Box sx={{ minWidth: 140 }}>
-            <Typography variant="caption" sx={{ color: 'text.secondary' }}>Sending SIM</Typography>
-            <Typography sx={{ fontWeight: 600 }}>{data.phone.sim || '—'}</Typography>
-          </Box>
-          <Box sx={{ minWidth: 140 }}>
-            <Typography variant="caption" sx={{ color: 'text.secondary' }}>Last check</Typography>
-            <Typography sx={{ fontWeight: 600 }}>{relative(data.phone.lastSeen)}</Typography>
-          </Box>
-          <Box sx={{ minWidth: 180 }}>
-            <Typography variant="caption" sx={{ color: 'text.secondary' }}>Next check (approx.)</Typography>
-            <Typography sx={{ fontWeight: 600 }}>
-              {data.phone.nextCheckApproxMinutes > 0 ? `in ~${data.phone.nextCheckApproxMinutes} min` : '—'}
-            </Typography>
+            <Typography variant="caption" sx={{ color: 'text.secondary' }}>Last OK</Typography>
+            <Typography sx={{ fontWeight: 600 }}>{relative(data.gateway.lastOkAt)}</Typography>
           </Box>
           <Box sx={{ minWidth: 220 }}>
             <Typography variant="caption" sx={{ color: 'text.secondary' }}>Last run</Typography>
             <Typography sx={{ fontWeight: 600 }}>
-              {data.phone.lastRunSummary ? `${data.phone.lastRunSummary} (${relative(data.phone.lastRunAt)})` : '—'}
+              {data.gateway.lastRunSummary ? `${data.gateway.lastRunSummary} (${relative(data.gateway.lastRunAt)})` : '—'}
             </Typography>
           </Box>
-          <Box sx={{ minWidth: 100 }}>
-            <Typography variant="caption" sx={{ color: 'text.secondary' }}>App</Typography>
-            <Typography sx={{ fontWeight: 600 }}>{data.phone.appVersion || '—'}</Typography>
-          </Box>
+          {data.gateway.deviceInfo != null && (
+            <Box sx={{ minWidth: 220 }}>
+              <Typography variant="caption" sx={{ color: 'text.secondary' }}>Device</Typography>
+              <Typography sx={{ fontWeight: 600, fontSize: 13 }}>
+                {typeof data.gateway.deviceInfo === 'object'
+                  ? JSON.stringify(data.gateway.deviceInfo).slice(0, 80)
+                  : String(data.gateway.deviceInfo)}
+              </Typography>
+            </Box>
+          )}
         </Stack>
-        {data.phone.error && (
-          <Alert severity="error" sx={{ mt: 2 }}>Phone reports: {data.phone.error}</Alert>
+        {data.gateway.lastError && (
+          <Alert severity="error" sx={{ mt: 2 }}>Gateway reports: {data.gateway.lastError}</Alert>
         )}
         {/* Demo-mode simulators — only shown when the app was built with VITE_REMINDER_DEMO=true.
             In production the Activity tab reflects the real gateway + webhook state. */}

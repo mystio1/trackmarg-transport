@@ -31,6 +31,8 @@ export interface Customer {
 }
 
 // Payment reminder types (wire shapes from backend/src/services/serializers.ts).
+export type GatewayMode = 'local' | 'cloud' | 'private';
+
 export interface ReminderSettings {
   remindersEnabled: boolean;
   defaultIntervalDays: number;
@@ -38,16 +40,28 @@ export interface ReminderSettings {
   windowEndMinutes: number;
   maxPerRun: number;
   messageTemplate: string;
-  deviceName?: string;
-  deviceSim?: string;
-  deviceAppVersion?: string;
-  deviceLastSeenAt?: string;
-  deviceError?: string;
-  lastRunAt?: string;
-  lastRunSummary?: string;
+  shopName?: string;
+  gateway: {
+    mode: GatewayMode | null;
+    baseUrl?: string;
+    username?: string;
+    hasPassword: boolean;
+    simNumber: number | null;
+    // Random base64url string the admin pastes into the Android app under Settings > Webhooks
+    // > Signing Key. Generated on first save of a gateway config.
+    webhookSecret?: string;
+    encryptionPassphraseSet: boolean;
+  };
+  health: {
+    lastOkAt?: string;
+    lastError?: string;
+    lastErrorAt?: string;
+    lastRunAt?: string;
+    lastRunSummary?: string;
+  };
 }
 
-export type ReminderStatusCode = 'OFF' | 'NO_PHONE' | 'PHONE_OFFLINE' | 'ERROR' | 'WAITING' | 'RUNNING';
+export type ReminderStatusCode = 'OFF' | 'NOT_CONFIGURED' | 'GATEWAY_DOWN' | 'GATEWAY_ERROR' | 'WAITING' | 'RUNNING';
 
 export interface ReminderLog {
   id: string;
@@ -56,15 +70,18 @@ export interface ReminderLog {
   toPhone: string;
   sender: string;
   message: string;
-  status: 'SENT' | 'FAILED';
+  status: 'QUEUED' | 'SENT' | 'DELIVERED' | 'FAILED';
+  gatewayMessageId?: string;
+  attempts: number;
   error?: string;
   createdAt: string;
+  updatedAt: string;
 }
 
 export interface SystemEvent {
   id: string;
   level: 'INFO' | 'WARN' | 'ERROR';
-  source: 'DEVICE' | 'SYSTEM' | 'ADMIN';
+  source: 'DEVICE' | 'SYSTEM' | 'ADMIN' | 'GATEWAY' | 'SCHEDULER' | 'WEBHOOK';
   message: string;
   createdAt: string;
 }
@@ -81,19 +98,19 @@ export interface ReminderActivity {
     inWindow: boolean;
     window: { startMinutes: number; endMinutes: number; startIst: string; endIst: string };
   };
-  phone: {
-    name: string | null;
-    sim: string | null;
+  gateway: {
+    mode: GatewayMode | null;
     online: boolean;
-    lastSeen: string | null;
-    error: string | null;
-    nextCheckApproxMinutes: number;
+    lastOkAt: string | null;
+    lastError: string | null;
+    lastErrorAt: string | null;
     lastRunAt: string | null;
     lastRunSummary: string | null;
-    appVersion: string | null;
+    deviceInfo: unknown;
   };
   stats: {
     sentToday: number;
+    deliveredToday: number;
     failedToday: number;
     dueNow: number;
     dueNext24h: number;

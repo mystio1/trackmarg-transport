@@ -56,6 +56,8 @@ const DEFAULT_SETTINGS: ReminderSettings = {
   windowEndMinutes: 1200,
   maxPerRun: 25,
   messageTemplate: 'Namaste {name}, Rs {amount} is pending at {shop}. Please pay at the earliest. - {shop}',
+  gateway: { mode: null, hasPassword: false, simNumber: null, encryptionPassphraseSet: false },
+  health: {},
 };
 
 const DEFAULT_PREFS: LocalCustomerPrefs = {
@@ -355,6 +357,7 @@ export function simulateSendAllDue(
     const amount = computeOutstandingLocal(c.id, context.trips, context.bills, context.customers);
     if (amount <= 0) continue;
     const message = renderTemplate(group.settings.messageTemplate, { name: c.name, amount, shop: groupName });
+    const nowIso = new Date().toISOString();
     const log: ReminderLog = {
       id: `log-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`,
       customerId: c.id,
@@ -363,7 +366,9 @@ export function simulateSendAllDue(
       sender: group.device.sim || 'Local simulator',
       message,
       status: 'SENT',
-      createdAt: new Date().toISOString(),
+      attempts: 1,
+      createdAt: nowIso,
+      updatedAt: nowIso,
     };
     group.logs.unshift(log);
     const prefs = group.customerPrefs[c.id] ?? { ...DEFAULT_PREFS };
@@ -404,11 +409,12 @@ export function buildActivity(
   const istMinutes = istMinutesOfDay(now);
   const istDayStart = new Date(now.getTime() - istMinutes * 60 * 1000);
 
+  // Map the local device simulator onto the new gateway-centric status codes.
   const statusCode = ((): ReminderStatusCode => {
     if (!group.settings.remindersEnabled) return 'OFF';
-    if (!group.device.lastSeenAt) return 'NO_PHONE';
-    if (now.getTime() - Date.parse(group.device.lastSeenAt) > 35 * 60 * 1000) return 'PHONE_OFFLINE';
-    if (group.device.error) return 'ERROR';
+    if (!group.device.lastSeenAt) return 'NOT_CONFIGURED';
+    if (now.getTime() - Date.parse(group.device.lastSeenAt) > 15 * 60 * 1000) return 'GATEWAY_DOWN';
+    if (group.device.error) return 'GATEWAY_ERROR';
     if (!isInWindow(group.settings.windowStartMinutes, group.settings.windowEndMinutes, now)) return 'WAITING';
     return 'RUNNING';
   })();
@@ -416,12 +422,12 @@ export function buildActivity(
   const statusMessage = (() => {
     switch (statusCode) {
       case 'OFF': return 'Master switch is OFF. No reminders are being sent.';
-      case 'NO_PHONE': return 'No sender phone has checked in yet. Open the Android app and log in (or tap "Simulate check-in" below to try the flow locally).';
-      case 'PHONE_OFFLINE': {
+      case 'NOT_CONFIGURED': return 'Gateway not configured. Tap "Simulate check-in" below to try the flow locally.';
+      case 'GATEWAY_DOWN': {
         const mins = Math.round((now.getTime() - Date.parse(group.device.lastSeenAt!)) / 60000);
-        return `Sender phone hasn't checked in for ${mins} minutes.`;
+        return `Gateway hasn't responded OK for ${mins} minutes.`;
       }
-      case 'ERROR': return group.device.error!;
+      case 'GATEWAY_ERROR': return group.device.error!;
       case 'WAITING': {
         const mins = minutesUntilWindowOpens(group.settings.windowStartMinutes, group.settings.windowEndMinutes, now);
         return `Outside send window — next check in about ${mins} min.`;
@@ -433,6 +439,7 @@ export function buildActivity(
   // Stat counts.
   const todayStart = istDayStart.getTime();
   const sentToday = group.logs.filter(l => l.status === 'SENT' && Date.parse(l.createdAt) >= todayStart).length;
+  const deliveredToday = group.logs.filter(l => l.status === 'DELIVERED' && Date.parse(l.createdAt) >= todayStart).length;
   const failedToday = group.logs.filter(l => l.status === 'FAILED' && Date.parse(l.createdAt) >= todayStart).length;
   let dueNow = 0;
   let dueNext24h = 0;
@@ -468,22 +475,19 @@ export function buildActivity(
         endIst: formatIstClock(group.settings.windowEndMinutes),
       },
     },
-    phone: {
-      name: group.device.name,
-      sim: group.device.sim,
+    gateway: {
+      mode: null,
       online: group.device.lastSeenAt
-        ? (now.getTime() - Date.parse(group.device.lastSeenAt) <= 35 * 60 * 1000)
+        ? (now.getTime() - Date.parse(group.device.lastSeenAt) <= 15 * 60 * 1000)
         : false,
-      lastSeen: group.device.lastSeenAt,
-      error: group.device.error,
-      nextCheckApproxMinutes: statusCode === 'WAITING'
-        ? minutesUntilWindowOpens(group.settings.windowStartMinutes, group.settings.windowEndMinutes, now)
-        : (statusCode === 'RUNNING' ? 15 : 0),
+      lastOkAt: group.device.lastSeenAt,
+      lastError: group.device.error,
+      lastErrorAt: group.device.error ? group.device.lastSeenAt : null,
       lastRunAt: group.device.lastRunAt,
       lastRunSummary: group.device.lastRunSummary,
-      appVersion: group.device.appVersion,
+      deviceInfo: group.device.appVersion ? { appVersion: group.device.appVersion } : null,
     },
-    stats: { sentToday, failedToday, dueNow, dueNext24h, customersPaused },
+    stats: { sentToday, deliveredToday, failedToday, dueNow, dueNext24h, customersPaused },
     errors: group.logs.filter(l => l.status === 'FAILED').slice(0, 20),
     feed,
   };
