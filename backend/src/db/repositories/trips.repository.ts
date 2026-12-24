@@ -2,6 +2,7 @@ import type { Trip, TripStatus } from '@prisma/client';
 import { Prisma } from '@prisma/client';
 import { prisma, type DbClient } from '../prisma.js';
 import { toNumber } from '../../services/util.js';
+import { scheduleOnBalanceChange } from '../../services/reminders.js';
 
 export function listByGroup(
   groupId: string,
@@ -101,6 +102,13 @@ export async function create(
 
   try {
     const trip = await client.trip.create({ data: insertData });
+    // Reminder scheduling hook — a new unpaid trip raises the customer's outstanding balance,
+    // so the scheduler needs to know to queue a reminder. Best-effort: a failure here (bad
+    // template, DB blip) must never fail trip creation. See services/reminders.ts.
+    if (trip.customerId) {
+      try { await scheduleOnBalanceChange(client, trip.customerId, trip.groupId); }
+      catch (e) { console.error('reminders: scheduleOnBalanceChange after trip create failed', e); }
+    }
     return { trip, replayed: false };
   } catch (err) {
     // Same-instant duplicate submission racing the check above — same reasoning as
@@ -158,7 +166,12 @@ export async function update(
     data.amount = amount;
   }
   if (!options.isAdmin) {
-    return client.trip.update({ where: { id }, data });
+    const updated = await client.trip.update({ where: { id }, data });
+    if (updated.customerId) {
+      try { await scheduleOnBalanceChange(client, updated.customerId, updated.groupId); }
+      catch (e) { console.error('reminders: scheduleOnBalanceChange after driver trip edit failed', e); }
+    }
+    return updated;
   }
   if (Object.prototype.hasOwnProperty.call(patch, 'advanceAmount')) {
     const advanceAmount = toNumber(patch.advanceAmount);
@@ -186,7 +199,12 @@ export async function update(
     }
   }
 
-  return client.trip.update({ where: { id }, data });
+  const updated = await client.trip.update({ where: { id }, data });
+  if (updated.customerId) {
+    try { await scheduleOnBalanceChange(client, updated.customerId, updated.groupId); }
+    catch (e) { console.error('reminders: scheduleOnBalanceChange after admin trip edit failed', e); }
+  }
+  return updated;
 }
 
 // Callers MUST pass a transaction client when `fromAdvance` is set — the customer's balance and
@@ -226,6 +244,10 @@ export async function recordPayment(
       ...(typeof input.note === 'string' ? { paymentNote: input.note.trim() } : {}),
     },
   });
+  if (updated.customerId) {
+    try { await scheduleOnBalanceChange(client, updated.customerId, updated.groupId); }
+    catch (e) { console.error('reminders: scheduleOnBalanceChange after trip payment failed', e); }
+  }
   return { trip: updated };
 }
 
@@ -238,7 +260,7 @@ export async function approve(
 ): Promise<Trip | null> {
   const existing = await client.trip.findFirst({ where: { id, groupId } });
   if (!existing) return null;
-  return client.trip.update({
+  const updated = await client.trip.update({
     where: { id },
     data: {
       customerId: approvedCustomer.id,
@@ -249,6 +271,12 @@ export async function approve(
       approvedById,
     },
   });
+  // Approval doesn't change owed-vs-paid status, but it may attach the trip to a different
+  // customerId than the pending row carried (admin picked a canonical customer during approval)
+  // — reschedule in case this is the first obligation for that customer.
+  try { await scheduleOnBalanceChange(client, approvedCustomer.id, groupId); }
+  catch (e) { console.error('reminders: scheduleOnBalanceChange after trip approve failed', e); }
+  return updated;
 }
 
 export async function reject(
@@ -259,8 +287,15 @@ export async function reject(
 ): Promise<Trip | null> {
   const existing = await client.trip.findFirst({ where: { id, groupId } });
   if (!existing) return null;
-  return client.trip.update({
+  const updated = await client.trip.update({
     where: { id },
     data: { status: 'rejected', rejectionReason: reason || 'Rejected by admin' },
   });
+  // Rejected trips drop out of outstanding — if this customer's remaining balance is now zero,
+  // the scheduler will clear nextRemindedAt.
+  if (existing.customerId) {
+    try { await scheduleOnBalanceChange(client, existing.customerId, groupId); }
+    catch (e) { console.error('reminders: scheduleOnBalanceChange after trip reject failed', e); }
+  }
+  return updated;
 }

@@ -2,6 +2,7 @@ import type { Customer, AdvanceEntry } from '@prisma/client';
 import { Prisma } from '@prisma/client';
 import { prisma, type DbClient } from '../prisma.js';
 import { toNumber } from '../../services/util.js';
+import { scheduleOnBalanceChange, rescheduleAfterIntervalChange } from '../../services/reminders.js';
 
 export type CustomerWithHistory = Customer & { advanceEntries: AdvanceEntry[] };
 
@@ -91,6 +92,10 @@ export async function addAdvance(
     where: { id: customerId },
     data: { advanceBalance: toNumber(customer.advanceBalance) + data.amount },
   });
+  // Advance raises prepaid credit, which lowers outstanding → might flip to zero and stop
+  // reminders. Best-effort so an advance never fails on a reminder-scheduler bug.
+  try { await scheduleOnBalanceChange(tx, customerId, groupId); }
+  catch (e) { console.error('reminders: scheduleOnBalanceChange after advance added failed', e); }
   return tx.customer.findFirst({ where: { id: customerId, groupId }, include: withHistory });
 }
 
@@ -114,6 +119,9 @@ export async function softDeleteAdvance(
     where: { id: customerId },
     data: { advanceBalance: toNumber(customer.advanceBalance) - toNumber(entry.amount) },
   });
+  // Removing prepaid credit raises outstanding → may queue the next reminder.
+  try { await scheduleOnBalanceChange(tx, customerId, groupId); }
+  catch (e) { console.error('reminders: scheduleOnBalanceChange after advance soft-delete failed', e); }
   const updatedCustomer = await tx.customer.findFirst({ where: { id: customerId, groupId }, include: withHistory });
   return { customer: updatedCustomer!, entry: updatedEntry };
 }
@@ -161,7 +169,64 @@ export async function merge(
     data: { advanceBalance: toNumber(target.advanceBalance) + toNumber(source.advanceBalance) },
   });
   await tx.customer.delete({ where: { id: source.id } });
+  // Merge may change the target's outstanding substantially (source's unpaid trips + bills
+  // move over, source's advance adds to target's). Reschedule from scratch.
+  try { await scheduleOnBalanceChange(tx, target.id, groupId); }
+  catch (e) { console.error('reminders: scheduleOnBalanceChange after merge failed', e); }
   return (await tx.customer.findFirst({ where: { id: target.id, groupId }, include: withHistory }))!;
+}
+
+// Per-customer reminder preferences (toggle, interval override, opted-out). Each admin-edit
+// that changes the schedule shape — the interval, or useDefault — reschedules the next SMS;
+// toggling reminderEnabled only clears the queue when turned OFF (turning ON with an
+// outstanding balance will be reseeded by the next scheduleOnBalanceChange from any later
+// mutation, which is close enough — if the admin wants immediate, they use "Remind now").
+export async function setReminderPrefs(
+  id: string,
+  groupId: string,
+  patch: {
+    reminderEnabled?: boolean;
+    intervalDays?: number | null;
+    useDefaultInterval?: boolean;
+    optedOut?: boolean;
+  },
+  tx: DbClient,
+): Promise<CustomerWithHistory | null> {
+  const existing = await tx.customer.findFirst({ where: { id, groupId } });
+  if (!existing) return null;
+
+  const data: Record<string, unknown> = {};
+  let intervalChanged = false;
+  if (typeof patch.reminderEnabled === 'boolean') data.reminderEnabled = patch.reminderEnabled;
+  if (typeof patch.optedOut === 'boolean') data.optedOut = patch.optedOut;
+  // `useDefaultInterval: true` takes precedence over any intervalDays value in the same patch.
+  if (patch.useDefaultInterval) {
+    data.intervalDays = null;
+    intervalChanged = true;
+  } else if (patch.intervalDays !== undefined) {
+    const n = patch.intervalDays === null ? null : Number(patch.intervalDays);
+    if (n !== null && (!Number.isInteger(n) || n <= 0)) {
+      throw new RangeError('intervalDays must be a positive whole number or null');
+    }
+    if (n !== existing.intervalDays) intervalChanged = true;
+    data.intervalDays = n;
+  }
+
+  await tx.customer.update({ where: { id }, data });
+
+  // Disabled or opted-out: wipe nextRemindedAt so the queue stops. Re-enable will be picked up
+  // by the next balance-change event (or an explicit remind-now).
+  const nowDisabled =
+    (patch.reminderEnabled === false) ||
+    (patch.optedOut === true);
+  if (nowDisabled) {
+    await tx.customer.update({ where: { id }, data: { nextRemindedAt: null, claimedUntil: null } });
+  } else if (intervalChanged) {
+    try { await rescheduleAfterIntervalChange(tx, id, groupId); }
+    catch (e) { console.error('reminders: rescheduleAfterIntervalChange failed', e); }
+  }
+
+  return tx.customer.findFirst({ where: { id, groupId }, include: withHistory });
 }
 
 // Used by trip creation/approval — finds an existing customer to attach the trip to, or creates

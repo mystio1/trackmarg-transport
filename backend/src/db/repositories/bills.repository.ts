@@ -1,6 +1,7 @@
 import type { Bill, BillTripLine } from '@prisma/client';
 import { prisma, type DbClient } from '../prisma.js';
 import { toNumber } from '../../services/util.js';
+import { scheduleOnBalanceChange } from '../../services/reminders.js';
 
 export type BillWithLines = Bill & { tripLines: BillTripLine[] };
 
@@ -134,6 +135,11 @@ export async function create(
   await tx.customer.update({ where: { id: customer.id }, data: { updatedAt: new Date() } });
 
   const withLinesResult = await tx.bill.findFirstOrThrow({ where: { id: bill.id }, include: withLines });
+  // Reminder scheduling hook — billing a customer may raise their net outstanding (netPayable
+  // becomes part of the sum) or lower it (billed trips drop out of the trips-sum, advance
+  // consumed). Either way the scheduler needs to resync.
+  try { await scheduleOnBalanceChange(tx, customer.id, groupId); }
+  catch (e) { console.error('reminders: scheduleOnBalanceChange after bill create failed', e); }
   return { bill: withLinesResult, advanceConsumed };
 }
 
@@ -142,7 +148,14 @@ export async function softDelete(id: string, groupId: string, client: DbClient =
   if (!bill) return 'not-found';
   if (bill.deleted) return 'already-deleted';
   await client.bill.update({ where: { id }, data: { deleted: true, deletedAt: new Date() } });
-  return (await client.bill.findFirst({ where: { id }, include: withLines }))!;
+  const result = (await client.bill.findFirst({ where: { id }, include: withLines }))!;
+  // Soft-deleting a bill makes the previously-billed trips contribute to outstanding again (and
+  // drops the bill's own netPayable from the sum) — net effect could be up OR down. Reschedule.
+  if (bill.customerId) {
+    try { await scheduleOnBalanceChange(client, bill.customerId, groupId); }
+    catch (e) { console.error('reminders: scheduleOnBalanceChange after bill soft-delete failed', e); }
+  }
+  return result;
 }
 
 export async function permanentDelete(id: string, groupId: string, client: DbClient = prisma): Promise<Bill | 'not-found' | 'not-deleted'> {
@@ -150,5 +163,7 @@ export async function permanentDelete(id: string, groupId: string, client: DbCli
   if (!bill) return 'not-found';
   if (!bill.deleted) return 'not-deleted';
   await client.bill.delete({ where: { id } });
+  // Permanent delete of an already-soft-deleted bill doesn't change outstanding (soft-delete
+  // already dropped it from the sum) — the reschedule is a no-op in practice but harmless.
   return bill;
 }
