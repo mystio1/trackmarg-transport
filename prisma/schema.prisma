@@ -29,6 +29,26 @@ enum TripEditRequestStatus {
   dismissed
 }
 
+// Payment reminder system (OkCredit-style): the Android sender app sends outbound SMS from the
+// admin's real phone on a configurable cadence; the backend decides WHO to send to and WHEN, and
+// the website shows ON/OFF status + activity.
+enum ReminderStatus {
+  SENT
+  FAILED
+}
+
+enum SystemEventLevel {
+  INFO
+  WARN
+  ERROR
+}
+
+enum SystemEventSource {
+  DEVICE
+  SYSTEM
+  ADMIN
+}
+
 model Group {
   id                String        @id @default(cuid())
   code              String        @unique @db.VarChar(12)
@@ -55,6 +75,9 @@ model Group {
   tripEditRequests            TripEditRequest[]
   driverTransactions          DriverTransaction[]
   driverTransactionCategories DriverTransactionCategory[]
+  reminderSettings            ReminderSettings?
+  reminderLogs                ReminderLog[]
+  systemEvents                SystemEvent[]
 }
 
 model Branding {
@@ -167,6 +190,18 @@ model Customer {
   createdAt      DateTime       @default(now())
   updatedAt      DateTime       @updatedAt
 
+  // Payment reminder flags — see services/reminders.ts. intervalDays null means "use the group's
+  // ReminderSettings.defaultIntervalDays". nextRemindedAt is the single scheduler clock: a value
+  // in the past makes the customer "due" (indexed so the device's `GET /reminders/due` poll is
+  // cheap even with thousands of customers). claimedUntil is the lock that stops two overlapping
+  // device polls from both grabbing the same customer and sending twice.
+  reminderEnabled  Boolean   @default(true)
+  intervalDays     Int?
+  optedOut         Boolean   @default(false)
+  lastRemindedAt   DateTime?
+  nextRemindedAt   DateTime?
+  claimedUntil     DateTime?
+
   trips          Trip[]
   bills          Bill[]
   advanceEntries AdvanceEntry[]
@@ -179,6 +214,7 @@ model Customer {
   @@unique([groupId, name])
   @@index([groupId])
   @@index([groupId, name])
+  @@index([groupId, nextRemindedAt])
 }
 
 model AdvanceEntry {
@@ -447,4 +483,71 @@ model TripEditRequest {
 
   @@index([groupId])
   @@index([tripId])
+}
+
+// Per-business reminder config — one row per Group (1:1), auto-seeded with defaults on first
+// read so an admin can start toggling the master switch immediately without a separate "set up
+// reminders" step. windowStartMinutes/windowEndMinutes are minutes-from-midnight IST (0..1440),
+// not Postgres TIME, to avoid timezone drift on the JSON wire and to keep arithmetic trivial.
+// The device_* fields are owned by the Android app's heartbeat: the backend reads them for the
+// Activity tab's "Sender phone" card but never computes them itself.
+model ReminderSettings {
+  id                   String   @id @default(cuid())
+  groupId              String   @unique
+  group                Group    @relation(fields: [groupId], references: [id], onDelete: Cascade)
+
+  remindersEnabled     Boolean  @default(true)
+  defaultIntervalDays  Int      @default(7)
+  // Send window in IST, minutes-from-midnight. Default 09:00-20:00.
+  windowStartMinutes   Int      @default(540)
+  windowEndMinutes     Int      @default(1200)
+  maxPerRun            Int      @default(25)
+  messageTemplate      String   @default("Namaste {name}, Rs {amount} is pending at {shop}. Please pay at the earliest. - {shop}") @db.Text
+
+  // Owned by the Android device via POST /reminders/device/heartbeat — see routes/reminders.routes.ts.
+  deviceName           String?
+  deviceSim            String?
+  deviceAppVersion     String?
+  deviceLastSeenAt     DateTime?
+  deviceError          String?  @db.Text
+
+  lastRunAt            DateTime?
+  lastRunSummary       String?  @db.Text
+
+  createdAt            DateTime @default(now())
+  updatedAt            DateTime @updatedAt
+}
+
+// One row per SMS attempt. Kept forever (no deleted flag) — this is the audit trail the Activity
+// tab reads. The admin can't edit or delete these rows, matching the Bill audit trail pattern.
+model ReminderLog {
+  id         String         @id @default(cuid())
+  groupId    String
+  group      Group          @relation(fields: [groupId], references: [id], onDelete: Cascade)
+  customerId String?
+  toPhone    String
+  sender     String         @default("")
+  message    String         @db.Text
+  status     ReminderStatus
+  error      String?        @db.Text
+  createdAt  DateTime       @default(now())
+
+  @@index([groupId, createdAt])
+  @@index([customerId])
+}
+
+// Freeform event stream the Activity tab merges with ReminderLog. Device transitions (new error,
+// recovery, SIM change, back-online) are written here; so are admin-side settings toggles (master
+// switch on/off, default interval change) with level=INFO source=ADMIN.
+model SystemEvent {
+  id        String            @id @default(cuid())
+  groupId   String
+  group     Group             @relation(fields: [groupId], references: [id], onDelete: Cascade)
+  level     SystemEventLevel
+  source    SystemEventSource
+  message   String            @db.Text
+  createdAt DateTime          @default(now())
+
+  @@index([groupId, createdAt])
+  @@index([groupId, level])
 }
