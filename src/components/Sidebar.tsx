@@ -10,7 +10,7 @@ import {
   Divider,
   useTheme,
 } from '@mui/material';
-import { Dashboard, People, AssignmentTurnedIn, Send, Settings, LocalShipping, AddCircle, ReceiptLong, EventNote, Garage, Sms } from '@mui/icons-material';
+import { Dashboard, People, AssignmentTurnedIn, Send, Settings, LocalShipping, AddCircle, ReceiptLong, EventNote, Garage, Sms, HelpOutline } from '@mui/icons-material';
 import { useLocation, useNavigate } from 'react-router-dom';
 import { useAppContext } from '../context/AppContext';
 
@@ -51,10 +51,12 @@ const Sidebar = ({ mobileOpen, handleDrawerToggle }: SidebarProps) => {
           { text: 'Reminder Activity', icon: <Sms />, path: '/reminders' },
           { text: 'Bill Branding & Settings', icon: <Settings />, path: '/settings' },
           { text: 'GST Tax Rates', icon: <ReceiptLong />, path: '/settings/tax-rates' },
+          { text: 'Help & Support', icon: <HelpOutline />, path: '/help' },
         ]
       : [
           { text: 'My Trips', icon: <Dashboard />, path: '/' },
           { text: 'Submit Trip', icon: <Send />, path: '/submit' },
+          { text: 'Help & Support', icon: <HelpOutline />, path: '/help' },
         ];
 
   const handleNavigation = (path: string) => {
