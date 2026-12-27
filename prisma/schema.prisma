@@ -602,6 +602,16 @@ model SystemEvent {
   @@index([groupId, level])
 }
 
+// Cross-tenant support-console password lockout state. One row ("singleton") — the support
+// password is a shared secret for all admins, so the lock is global. Survives server restart.
+model SupportLockState {
+  id             String    @id @default("singleton")
+  failedAttempts Int       @default(0)
+  firstFailedAt  DateTime?
+  lockedUntil    DateTime?
+  updatedAt      DateTime  @updatedAt
+}
+
 // Admin-managed catalog of GST rate presets (e.g. "GST 5%", "GST 18%", "Exempt").
 // Drives the dropdown on GST bill forms — no change to existing per-bill gstPercent math.
 model TaxRate {

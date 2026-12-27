@@ -14,6 +14,7 @@ import { normalizeGroupCode } from '../services/util.js';
 import { config } from '../env.js';
 import { rateLimiter } from '../middleware/rateLimit.js';
 import { HttpError } from '../middleware/errorHandler.js';
+import { trySupportPassword, supportLockedMessage } from '../services/supportLock.js';
 import type { Request } from 'express';
 
 export const supportRouter = Router();
@@ -34,11 +35,25 @@ supportRouter.post('/login', supportLoginLimiter, async (req, res, next) => {
   try {
     if (!config.supportPassword) throw new HttpError(404, 'Not found');
     const password = String(req.body?.password || '');
+
     // Constant-time compare so response timing can't leak how many characters matched.
-    const provided = Buffer.from(password.padEnd(config.supportPassword.length, '\0'));
-    const expected = Buffer.from(config.supportPassword.padEnd(password.length, '\0'));
-    const matches = password.length === config.supportPassword.length && crypto.timingSafeEqual(provided, expected);
-    if (!matches) throw new HttpError(401, 'Incorrect password');
+    const isCorrect = () => {
+      const provided = Buffer.from(password.padEnd(config.supportPassword.length, '\0'));
+      const expected = Buffer.from(config.supportPassword.padEnd(password.length, '\0'));
+      return password.length === config.supportPassword.length && crypto.timingSafeEqual(provided, expected);
+    };
+
+    // Global lockout after 3 wrong tries — the password is one shared secret, so an IP-scoped
+    // limiter alone isn't enough. See services/supportLock.ts for the full reasoning.
+    const result = await trySupportPassword(isCorrect);
+    if (result.outcome === 'locked') {
+      res.setHeader('Retry-After', String(result.retryAfterSec));
+      throw new HttpError(423, supportLockedMessage(result.retryAfterSec));
+    }
+    if (result.outcome === 'wrong') {
+      throw new HttpError(401, `Incorrect password. ${result.triesLeft} ${result.triesLeft === 1 ? 'try' : 'tries'} left before lockout.`);
+    }
+
     res.status(200).json({ token: createSupportToken(config.sessionSecret) });
   } catch (err) { next(err); }
 });

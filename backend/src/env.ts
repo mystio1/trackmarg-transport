@@ -35,6 +35,9 @@ export const config = {
   // the feature entirely (see routes/support.routes.ts) rather than shipping with a backdoor
   // nobody explicitly configured.
   supportPassword: process.env.SUPPORT_ACCESS_PASSWORD || '',
+  // Where the "support console locked" notice is sent after 3 wrong passwords. Optional —
+  // if unset, the lock still engages but no email goes out (logged instead).
+  supportOwnerEmail: process.env.SUPPORT_OWNER_EMAIL || '',
   databaseUrl: process.env.DATABASE_URL,
   // SendGrid's HTTPS API rather than raw SMTP — Render's free tier blocks outbound SMTP
   // (ports 465/587) entirely, so nodemailer/Gmail SMTP hangs indefinitely there. HTTPS (443)
