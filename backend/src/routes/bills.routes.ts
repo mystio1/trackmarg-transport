@@ -132,3 +132,26 @@ billsRouter.delete('/:id', requireRole('admin'), async (req, res, next) => {
     res.status(200).json({ bill: serializeBill(result, req.auth!.groupCode) });
   } catch (err) { next(err); }
 });
+
+// Admin confirms that the remaining balance on this bill has been settled. Does not change the
+// bill's own received/netPayable math — just records the confirmation + who marked it + when.
+// Toggle back with DELETE /:id/paid.
+billsRouter.post('/:id/paid', requireRole('admin'), async (req, res, next) => {
+  try {
+    const result = await billsRepo.markPaid(String(req.params.id), req.auth!.groupId, req.auth!.user.id);
+    if (result === 'not-found') throw new HttpError(404, 'Bill not found');
+    if (result === 'already-paid') throw new HttpError(400, 'This bill is already marked paid');
+    await auditLogsRepo.create(prisma, req.auth!.user, req.auth!.groupId, 'bill.markPaid', result.id, { billNo: result.billNo });
+    res.status(200).json({ bill: serializeBill(result, req.auth!.groupCode) });
+  } catch (err) { next(err); }
+});
+
+billsRouter.delete('/:id/paid', requireRole('admin'), async (req, res, next) => {
+  try {
+    const result = await billsRepo.unmarkPaid(String(req.params.id), req.auth!.groupId);
+    if (result === 'not-found') throw new HttpError(404, 'Bill not found');
+    if (result === 'not-paid') throw new HttpError(400, 'This bill is not marked paid');
+    await auditLogsRepo.create(prisma, req.auth!.user, req.auth!.groupId, 'bill.unmarkPaid', result.id, { billNo: result.billNo });
+    res.status(200).json({ bill: serializeBill(result, req.auth!.groupCode) });
+  } catch (err) { next(err); }
+});

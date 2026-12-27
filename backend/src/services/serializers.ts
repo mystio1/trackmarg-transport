@@ -216,6 +216,8 @@ export function serializeBill(bill: Bill & { tripLines?: BillTripLine[] }, group
     createdBy: bill.createdBy,
     deleted: bill.deleted || undefined,
     deletedAt: iso(bill.deletedAt),
+    markedPaidAt: iso(bill.markedPaidAt),
+    markedPaidBy: bill.markedPaidBy || undefined,
     customerPhone: bill.customerPhone,
     customerAddress: bill.customerAddress,
     customerGst: bill.customerGst,

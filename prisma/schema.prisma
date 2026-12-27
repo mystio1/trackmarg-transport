@@ -388,12 +388,18 @@ model Bill {
   createdBy       String
   deleted         Boolean       @default(false)
   deletedAt       DateTime?
+  // Admin marks a bill paid when the customer settles the net payable. Null = still outstanding.
+  // Payment amount on the bill (received + advanceApplied) is not changed by this flag; it records
+  // the admin's confirmation that the remaining balance has cleared.
+  markedPaidAt    DateTime?
+  markedPaidBy    String?
 
   tripLines       BillTripLine[]
   advanceEntries  AdvanceEntry[]
 
   @@index([groupId])
   @@index([groupId, deleted])
+  @@index([groupId, markedPaidAt])
   @@index([customerId])
 }
 

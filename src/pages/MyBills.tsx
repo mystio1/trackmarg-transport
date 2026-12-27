@@ -5,7 +5,7 @@ import {
   Dialog, DialogTitle, DialogContent, DialogActions, Button,
   GridLegacy as Grid, useMediaQuery, useTheme,
 } from '@mui/material';
-import { ReceiptLong, Search, Clear, ArrowForward, AccountBalanceWallet, Delete, Close, Download, RequestQuote, Add, ArrowBack } from '@mui/icons-material';
+import { ReceiptLong, Search, Clear, ArrowForward, AccountBalanceWallet, Delete, Close, Download, RequestQuote, Add, ArrowBack, CheckCircle, Undo } from '@mui/icons-material';
 import EmptyState from '../components/EmptyState';
 import { ListRowsSkeleton } from '../components/Skeletons';
 import LoadingOverlay from '../components/LoadingOverlay';
@@ -33,7 +33,7 @@ const getSavedBillTotals = (bill: SavedBill) => ({
 });
 
 const MyBills = () => {
-  const { bills, group, branding, deleteBill, permanentlyDeleteBill, isLoading } = useAppContext();
+  const { bills, group, branding, deleteBill, permanentlyDeleteBill, markBillPaid, unmarkBillPaid, isLoading } = useAppContext();
   const showSkeleton = isLoading && bills.length === 0;
   const navigate = useNavigate();
   const theme = useTheme();
@@ -48,6 +48,8 @@ const MyBills = () => {
   const [deletingBill, setDeletingBill] = useState(false);
   const [permanentDeleteBillEntry, setPermanentDeleteBillEntry] = useState<SavedBill | null>(null);
   const [permanentlyDeletingBill, setPermanentlyDeletingBill] = useState(false);
+  const [collectPaymentBill, setCollectPaymentBill] = useState<SavedBill | null>(null);
+  const [markingPaid, setMarkingPaid] = useState(false);
   // Only on the fullscreen mobile/native preview — on desktop the sheet already fits comfortably
   // at its natural 194mm width, so this stays a no-op there.
   useFitPreviewToViewport(
@@ -336,14 +338,35 @@ const MyBills = () => {
                     {bill.isGstBill && (
                       <Chip label={`GST ${bill.gstPercent}%`} size="small" sx={{ height: 20, fontSize: '0.7rem', fontWeight: 700, backgroundColor: 'rgba(11,78,166,0.15)', color: '#58A6FF' }} />
                     )}
+                    {bill.markedPaidAt && (
+                      <Chip
+                        icon={<CheckCircle sx={{ fontSize: 14, color: '#0ECB81 !important' }} />}
+                        label="PAID"
+                        size="small"
+                        sx={{ height: 20, fontSize: '0.7rem', fontWeight: 800, backgroundColor: 'rgba(14,203,129,0.15)', color: '#0ECB81' }}
+                      />
+                    )}
                   </Box>
                 </Box>
                 <Box sx={{ textAlign: { xs: 'left', sm: 'right' }, mr: { xs: 0, sm: 2 } }}>
                   <Typography variant="caption" sx={{ color: 'text.secondary', display: 'block' }}>Net Payable</Typography>
-                  <Typography variant="subtitle1" sx={{ fontWeight: 800, color: '#0ECB81' }}>
+                  <Typography variant="subtitle1" sx={{ fontWeight: 800, color: bill.markedPaidAt ? 'text.secondary' : '#0ECB81', textDecoration: bill.markedPaidAt ? 'line-through' : 'none' }}>
                     ₹{bill.netPayable.toFixed(2)}
                   </Typography>
                 </Box>
+                <Tooltip title={bill.markedPaidAt ? 'Mark as unpaid' : 'Collect payment'}>
+                  <IconButton
+                    aria-label={bill.markedPaidAt ? 'Mark as unpaid' : 'Collect payment'}
+                    onClick={e => {
+                      e.stopPropagation();
+                      if (bill.markedPaidAt) unmarkBillPaid(bill.id);
+                      else setCollectPaymentBill(bill);
+                    }}
+                    sx={{ color: bill.markedPaidAt ? '#F0B90B' : 'text.secondary', '&:hover': { color: bill.markedPaidAt ? '#F0B90B' : '#0ECB81' } }}
+                  >
+                    {bill.markedPaidAt ? <Undo fontSize="small" /> : <CheckCircle fontSize="small" />}
+                  </IconButton>
+                </Tooltip>
                 <Tooltip title="Delete this bill">
                   <IconButton
                     aria-label="Delete this bill"
@@ -988,6 +1011,66 @@ const MyBills = () => {
             </DialogActions>
           </>
         )}
+      </Dialog>
+
+      {/* Collect-payment dialog — shows UPI QR + bank from branding, then marks bill paid */}
+      <Dialog open={Boolean(collectPaymentBill)} onClose={() => !markingPaid && setCollectPaymentBill(null)} maxWidth="xs" fullWidth>
+        <DialogTitle>Collect Payment</DialogTitle>
+        <DialogContent>
+          {collectPaymentBill && (
+            <Box>
+              <Typography variant="body2" sx={{ color: 'text.secondary', mb: 1 }}>
+                {collectPaymentBill.customerName} · Bill #{collectPaymentBill.billNo || '—'}
+              </Typography>
+              <Typography variant="h5" sx={{ fontWeight: 800, color: '#0ECB81', mb: 2 }}>
+                ₹{collectPaymentBill.netPayable.toFixed(2)}
+              </Typography>
+              {branding?.upiQrImageDataUrl ? (
+                <Box sx={{ textAlign: 'center', mb: 2 }}>
+                  <img
+                    src={branding.upiQrImageDataUrl}
+                    alt="UPI QR"
+                    style={{ width: 220, height: 220, objectFit: 'contain', border: `1px solid ${theme.palette.divider}`, borderRadius: 8 }}
+                  />
+                  <Typography variant="caption" sx={{ display: 'block', color: 'text.secondary', mt: 1 }}>
+                    Scan to pay via UPI
+                  </Typography>
+                </Box>
+              ) : (
+                <Alert severity="info" sx={{ mb: 2 }}>
+                  No UPI QR set up yet. Add one in <strong>Bill Branding &amp; Settings</strong> to show it here and on bills.
+                </Alert>
+              )}
+              {branding?.bankAccounts && branding.bankAccounts.length > 0 && (
+                <Box sx={{ mt: 1, p: 1.5, border: `1px solid ${theme.palette.divider}`, borderRadius: 2 }}>
+                  <Typography variant="caption" sx={{ color: 'text.secondary', fontWeight: 700, display: 'block', mb: 0.5 }}>
+                    Bank
+                  </Typography>
+                  <Typography variant="body2" sx={{ fontWeight: 600 }}>{branding.bankAccounts[0].bankName}</Typography>
+                  <Typography variant="body2" sx={{ color: 'text.secondary' }}>A/C {branding.bankAccounts[0].accountNumber}</Typography>
+                  <Typography variant="body2" sx={{ color: 'text.secondary' }}>IFSC {branding.bankAccounts[0].ifscCode}</Typography>
+                </Box>
+              )}
+            </Box>
+          )}
+        </DialogContent>
+        <DialogActions>
+          <Button onClick={() => setCollectPaymentBill(null)} disabled={markingPaid}>Close</Button>
+          <Button
+            variant="contained"
+            color="success"
+            disabled={markingPaid}
+            onClick={async () => {
+              if (!collectPaymentBill) return;
+              setMarkingPaid(true);
+              try { await markBillPaid(collectPaymentBill.id); setCollectPaymentBill(null); }
+              finally { setMarkingPaid(false); }
+            }}
+            startIcon={<CheckCircle />}
+          >
+            {markingPaid ? 'Saving…' : 'Mark Paid'}
+          </Button>
+        </DialogActions>
       </Dialog>
 
       {/* Delete-bill confirmation */}

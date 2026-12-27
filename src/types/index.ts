@@ -448,4 +448,7 @@ export interface SavedBill {
   bankBranch?: string;
   accountNumber?: string;
   ifscCode?: string;
+  // Admin confirms that the remaining balance was settled. Not changed by the bill's own math.
+  markedPaidAt?: string;
+  markedPaidBy?: string;
 }

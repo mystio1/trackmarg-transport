@@ -158,6 +158,31 @@ export async function softDelete(id: string, groupId: string, client: DbClient =
   return result;
 }
 
+export async function markPaid(
+  id: string,
+  groupId: string,
+  userId: string,
+  client: DbClient = prisma,
+): Promise<BillWithLines | 'not-found' | 'already-paid'> {
+  const bill = await client.bill.findFirst({ where: { id, groupId } });
+  if (!bill) return 'not-found';
+  if (bill.markedPaidAt) return 'already-paid';
+  await client.bill.update({ where: { id }, data: { markedPaidAt: new Date(), markedPaidBy: userId } });
+  return (await client.bill.findFirst({ where: { id }, include: withLines }))!;
+}
+
+export async function unmarkPaid(
+  id: string,
+  groupId: string,
+  client: DbClient = prisma,
+): Promise<BillWithLines | 'not-found' | 'not-paid'> {
+  const bill = await client.bill.findFirst({ where: { id, groupId } });
+  if (!bill) return 'not-found';
+  if (!bill.markedPaidAt) return 'not-paid';
+  await client.bill.update({ where: { id }, data: { markedPaidAt: null, markedPaidBy: null } });
+  return (await client.bill.findFirst({ where: { id }, include: withLines }))!;
+}
+
 export async function permanentDelete(id: string, groupId: string, client: DbClient = prisma): Promise<Bill | 'not-found' | 'not-deleted'> {
   const bill = await client.bill.findFirst({ where: { id, groupId } });
   if (!bill) return 'not-found';

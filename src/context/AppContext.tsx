@@ -253,6 +253,8 @@ interface AppContextType {
   checkBillGenerationLimit: (customerId: string, method: 'pdf' | 'whatsapp') => Promise<void>;
   deleteBill: (billId: string) => Promise<void>;
   permanentlyDeleteBill: (billId: string) => Promise<void>;
+  markBillPaid: (billId: string) => Promise<void>;
+  unmarkBillPaid: (billId: string) => Promise<void>;
   restoreBackup: (customers: unknown[], trips: unknown[]) => Promise<{ customersImported: number; tripsImported: number }>;
   vehicles: Vehicle[];
   addVehicle: (
@@ -1156,6 +1158,16 @@ export const AppProvider = ({ children }: AppProviderProps) => {
     setBills(prev => prev.filter(b => b.id !== billId));
   };
 
+  const markBillPaid = async (billId: string) => {
+    const response = await apiRequest<{ bill: SavedBill }>(`/api/bills/${billId}/paid`, { method: 'POST' });
+    setBills(prev => prev.map(b => (b.id === billId ? response.bill : b)));
+  };
+
+  const unmarkBillPaid = async (billId: string) => {
+    const response = await apiRequest<{ bill: SavedBill }>(`/api/bills/${billId}/paid`, { method: 'DELETE' });
+    setBills(prev => prev.map(b => (b.id === billId ? response.bill : b)));
+  };
+
   // ── Restore from a downloaded backup file ───────────────────────────────
   const restoreBackup = async (customers: unknown[], trips: unknown[]) => {
     const response = await apiRequest<{ customersImported: number; tripsImported: number }>('/api/restore', {
@@ -1341,7 +1353,7 @@ export const AppProvider = ({ children }: AppProviderProps) => {
         searchCustomers, updateTripPaymentStatus,
         deleteCustomer,
         updateBranding, getNextInvoiceNumber, sendBillEmail,
-        bills, saveBill, checkBillGenerationLimit, deleteBill, permanentlyDeleteBill, restoreBackup,
+        bills, saveBill, checkBillGenerationLimit, deleteBill, permanentlyDeleteBill, markBillPaid, unmarkBillPaid, restoreBackup,
         vehicles, addVehicle, updateVehicle, deleteVehicle,
         addVehicleMaintenance, deleteVehicleMaintenance,
         addVehicleDocument, updateVehicleDocument, deleteVehicleDocument,
