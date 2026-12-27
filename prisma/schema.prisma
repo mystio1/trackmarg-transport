@@ -74,6 +74,10 @@ model Group {
   maxAdmins         Int?
   maxBillsPerDay    Int?
   createdAt         DateTime      @default(now())
+  // Soft-delete flag. Managed from the support console — a deleted group is hidden from the
+  // default listing but its rows stay in place and can be restored. Login is refused while
+  // deleted (same shape as frozen) so no driver or admin can act on it.
+  deletedAt         DateTime?
 
   branding                    Branding?
   bankAccounts                BankAccount[]

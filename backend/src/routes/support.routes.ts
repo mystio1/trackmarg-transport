@@ -61,7 +61,14 @@ supportRouter.post('/login', supportLoginLimiter, async (req, res, next) => {
 supportRouter.get('/groups', async (req, res, next) => {
   try {
     if (!hasValidSupportToken(req)) throw new HttpError(401, 'Support session expired — log in again');
-    const groups = await prisma.group.findMany({ orderBy: { name: 'asc' } });
+    // `?filter=active` (default) | `deleted` | `all` — Active lets support find a live business
+    // fast without scrolling past archived ones; Deleted shows what can be restored.
+    const filter = String(req.query.filter || 'active');
+    const where =
+      filter === 'deleted' ? { deletedAt: { not: null } } :
+      filter === 'all' ? {} :
+      { deletedAt: null };
+    const groups = await prisma.group.findMany({ where, orderBy: { name: 'asc' } });
     const startOfToday = new Date();
     startOfToday.setHours(0, 0, 0, 0);
     const summaries = await Promise.all(groups.map(async (group) => {
@@ -77,9 +84,45 @@ supportRouter.get('/groups', async (req, res, next) => {
         adminCount, driverCount, customerCount, tripCount, frozen: group.frozen,
         maxDrivers: group.maxDrivers, maxAdmins: group.maxAdmins, maxBillsPerDay: group.maxBillsPerDay,
         billsToday,
+        deletedAt: group.deletedAt ? group.deletedAt.toISOString() : null,
       };
     }));
     res.status(200).json({ groups: summaries });
+  } catch (err) { next(err); }
+});
+
+// Soft-delete / restore a business. Deleted groups keep every row intact and can be restored
+// from the Deleted tab; while deleted, login is refused for the same reason frozen groups are
+// blocked (see routes/auth.routes.ts), and every open device is kicked via the SSE channel.
+supportRouter.post('/set-deleted', async (req, res, next) => {
+  try {
+    if (!hasValidSupportToken(req)) throw new HttpError(401, 'Support session expired — log in again');
+    const groupCode = normalizeGroupCode(req.body?.groupCode);
+    const deleted = Boolean(req.body?.deleted);
+    const group = await groupsRepo.findByCode(groupCode);
+    if (!group) throw new HttpError(404, 'No business found with that code');
+
+    const updated = await prisma.group.update({
+      where: { id: group.id },
+      data: { deletedAt: deleted ? new Date() : null },
+    });
+
+    const adminUser = await usersRepo.findFirstActiveAdminByGroup(group.id);
+    if (adminUser) {
+      await auditLogsRepo.create(prisma, adminUser, group.id, deleted ? 'support.delete' : 'support.restore', group.id);
+    }
+
+    // Same SSE event drivers/admins already handle as "you're out" so a deleted group doesn't
+    // sit indefinitely on an already-open page.
+    if (deleted) broadcast(group.id, 'account-frozen', {});
+    else broadcast(group.id, 'account-unfrozen', {});
+
+    res.status(200).json({
+      group: {
+        ...serializeGroup(updated),
+        deletedAt: updated.deletedAt ? updated.deletedAt.toISOString() : null,
+      },
+    });
   } catch (err) { next(err); }
 });
 

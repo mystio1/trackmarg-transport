@@ -142,6 +142,9 @@ authRouter.post('/login', loginLimiter, async (req, res, next) => {
 
     const user = matches[0];
     const group = user.group;
+    if (group.deletedAt) {
+      throw new HttpError(410, 'This account has been archived by support. Contact support to restore it.', 'ACCOUNT_DELETED');
+    }
     if (group.frozen) {
       throw new HttpError(423, 'This account has been frozen by our support console. Your data is safe — contact support for recovery.', 'ACCOUNT_FROZEN');
     }

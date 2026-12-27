@@ -178,7 +178,8 @@ interface AppContextType {
   signup: (input: SignupInput) => Promise<{ groupCode: string | null }>;
   logout: () => Promise<void>;
   supportLogin: (password: string) => Promise<string>;
-  supportListBusinesses: (supportToken: string) => Promise<SupportBusinessSummary[]>;
+  supportListBusinesses: (supportToken: string, filter?: 'active' | 'deleted' | 'all') => Promise<SupportBusinessSummary[]>;
+  supportSetDeleted: (supportToken: string, groupCode: string, deleted: boolean) => Promise<void>;
   supportAccessBusiness: (supportToken: string, groupCode: string) => Promise<void>;
   supportSetFrozen: (supportToken: string, groupCode: string, frozen: boolean) => Promise<void>;
   supportSetLimits: (
@@ -624,11 +625,22 @@ export const AppProvider = ({ children }: AppProviderProps) => {
     return result.token;
   };
 
-  const supportListBusinesses = async (supportToken: string): Promise<SupportBusinessSummary[]> => {
-    const result = await apiRequest<{ groups: SupportBusinessSummary[] }>('/api/support/groups', {
+  const supportListBusinesses = async (
+    supportToken: string,
+    filter: 'active' | 'deleted' | 'all' = 'active',
+  ): Promise<SupportBusinessSummary[]> => {
+    const result = await apiRequest<{ groups: SupportBusinessSummary[] }>(`/api/support/groups?filter=${filter}`, {
       token: supportToken,
     });
     return result.groups;
+  };
+
+  // Soft-deletes or restores a business from the /support console. A deleted business keeps
+  // every row intact and can be restored; while deleted, login is refused (see auth.routes.ts).
+  const supportSetDeleted = async (supportToken: string, groupCode: string, deleted: boolean): Promise<void> => {
+    await apiRequest<{ group: AppGroup }>('/api/support/set-deleted', {
+      method: 'POST', body: { groupCode, deleted }, token: supportToken,
+    });
   };
 
   // Logs this app instance into the chosen business as its admin — same effect as that admin
@@ -1338,7 +1350,7 @@ export const AppProvider = ({ children }: AppProviderProps) => {
         serverUrl, saveServerUrl,
         themeMode, toggleThemeMode,
         login, signup, logout,
-        supportLogin, supportListBusinesses, supportAccessBusiness, supportSetFrozen, supportSetLimits,
+        supportLogin, supportListBusinesses, supportAccessBusiness, supportSetFrozen, supportSetDeleted, supportSetLimits,
         supportResetAdminPassword,
         forgotPassword, verifyResetOtp, resetPassword, updateMyEmail, changeMyPassword, resetDriverPassword,
         fetchReminderSettings, updateReminderSettings, fetchReminderActivity, updateCustomerReminder, remindCustomerNow,

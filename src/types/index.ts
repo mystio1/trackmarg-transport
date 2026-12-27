@@ -242,6 +242,8 @@ export interface SupportBusinessSummary {
   maxAdmins: number | null;
   maxBillsPerDay: number | null;
   billsToday: number;
+  // Non-null when the business has been archived from the support console.
+  deletedAt?: string | null;
 }
 
 export type TripStatus = 'pending' | 'approved' | 'rejected';

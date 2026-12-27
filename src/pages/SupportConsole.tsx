@@ -2,9 +2,9 @@ import { useEffect, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import {
   Alert, Box, Button, Chip, Dialog, DialogActions, DialogContent, DialogTitle,
-  IconButton, InputAdornment, Paper, Stack, TextField, Tooltip, Typography, useTheme,
+  IconButton, InputAdornment, Paper, Stack, Tabs, Tab, TextField, Tooltip, Typography, useTheme,
 } from '@mui/material';
-import { AcUnit, AdminPanelSettings, Business, Clear, LockReset, Logout, Search, Tune, Visibility, VisibilityOff, VpnKey } from '@mui/icons-material';
+import { AcUnit, AdminPanelSettings, Business, Clear, Delete, LockReset, Logout, Restore, Search, Tune, Visibility, VisibilityOff, VpnKey } from '@mui/icons-material';
 import { useAppContext } from '../context/AppContext';
 import LoadingOverlay from '../components/LoadingOverlay';
 import type { SupportBusinessSummary } from '../types';
@@ -19,7 +19,7 @@ const SupportConsole = () => {
   const theme = useTheme();
   const navigate = useNavigate();
   const {
-    supportLogin, supportListBusinesses, supportAccessBusiness, supportSetFrozen, supportSetLimits,
+    supportLogin, supportListBusinesses, supportAccessBusiness, supportSetFrozen, supportSetDeleted, supportSetLimits,
     supportResetAdminPassword,
   } = useAppContext();
 
@@ -32,6 +32,11 @@ const SupportConsole = () => {
   const [loadError, setLoadError] = useState('');
   const [loadingList, setLoadingList] = useState(false);
   const [searchTerm, setSearchTerm] = useState('');
+  const [filterTab, setFilterTab] = useState<'active' | 'deleted'>('active');
+
+  const [deleteTarget, setDeleteTarget] = useState<SupportBusinessSummary | null>(null);
+  const [deleting, setDeleting] = useState(false);
+  const [deleteError, setDeleteError] = useState('');
 
   const [accessTarget, setAccessTarget] = useState<SupportBusinessSummary | null>(null);
   const [accessing, setAccessing] = useState(false);
@@ -55,11 +60,11 @@ const SupportConsole = () => {
   const [passwordError, setPasswordError] = useState('');
   const [passwordSuccess, setPasswordSuccess] = useState('');
 
-  const loadBusinesses = async (token: string) => {
+  const loadBusinesses = async (token: string, filter: 'active' | 'deleted' = filterTab) => {
     setLoadingList(true);
     setLoadError('');
     try {
-      const groups = await supportListBusinesses(token);
+      const groups = await supportListBusinesses(token, filter);
       setBusinesses(groups);
     } catch (error) {
       // An expired/invalid support token looks the same as any other failure here — bounce back
@@ -73,9 +78,9 @@ const SupportConsole = () => {
   };
 
   useEffect(() => {
-    if (supportToken) loadBusinesses(supportToken);
+    if (supportToken) loadBusinesses(supportToken, filterTab);
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [supportToken]);
+  }, [supportToken, filterTab]);
 
   const handleLogin = async () => {
     if (!password.trim()) {
@@ -129,6 +134,24 @@ const SupportConsole = () => {
       setFreezeError(error instanceof Error ? error.message : 'Could not update freeze status');
     } finally {
       setFreezing(false);
+    }
+  };
+
+  const handleConfirmDelete = async () => {
+    if (!deleteTarget || !supportToken) return;
+    const nextDeleted = !deleteTarget.deletedAt;
+    setDeleting(true);
+    setDeleteError('');
+    try {
+      await supportSetDeleted(supportToken, deleteTarget.code, nextDeleted);
+      // Removes the row from the current tab (active ↔ deleted). A quick reload keeps the
+      // remaining counts honest.
+      setBusinesses(prev => prev.filter(b => b.code !== deleteTarget.code));
+      setDeleteTarget(null);
+    } catch (error) {
+      setDeleteError(error instanceof Error ? error.message : 'Could not update');
+    } finally {
+      setDeleting(false);
     }
   };
 
@@ -298,6 +321,13 @@ const SupportConsole = () => {
 
         {loadError && <Alert severity="error">{loadError}</Alert>}
 
+        <Paper elevation={0} sx={{ border: `1px solid ${theme.palette.divider}` }}>
+          <Tabs value={filterTab} onChange={(_, v) => setFilterTab(v)} variant="fullWidth">
+            <Tab value="active" label="Active" />
+            <Tab value="deleted" label="Deleted" />
+          </Tabs>
+        </Paper>
+
         <TextField
           placeholder="Search by business name or code..."
           size="small"
@@ -379,28 +409,43 @@ const SupportConsole = () => {
                         </IconButton>
                       </span>
                     </Tooltip>
-                    <Tooltip title={business.frozen ? 'Unfreeze this account' : 'Freeze this account'}>
+                    {!business.deletedAt && (
+                      <Tooltip title={business.frozen ? 'Unfreeze this account' : 'Freeze this account'}>
+                        <IconButton
+                          onClick={() => { setFreezeError(''); setFreezeTarget(business); }}
+                          sx={{
+                            color: '#2196F3',
+                            bgcolor: business.frozen ? 'rgba(33,150,243,0.15)' : 'transparent',
+                            '&:hover': { bgcolor: 'rgba(33,150,243,0.2)' },
+                          }}
+                        >
+                          <AcUnit />
+                        </IconButton>
+                      </Tooltip>
+                    )}
+                    <Tooltip title={business.deletedAt ? 'Restore this business' : 'Delete this business (reversible)'}>
                       <IconButton
-                        onClick={() => { setFreezeError(''); setFreezeTarget(business); }}
+                        onClick={() => { setDeleteError(''); setDeleteTarget(business); }}
                         sx={{
-                          color: '#2196F3',
-                          bgcolor: business.frozen ? 'rgba(33,150,243,0.15)' : 'transparent',
-                          '&:hover': { bgcolor: 'rgba(33,150,243,0.2)' },
+                          color: business.deletedAt ? '#0ECB81' : '#F6465D',
+                          '&:hover': { bgcolor: business.deletedAt ? 'rgba(14,203,129,0.12)' : 'rgba(246,70,93,0.12)' },
                         }}
                       >
-                        <AcUnit />
+                        {business.deletedAt ? <Restore /> : <Delete />}
                       </IconButton>
                     </Tooltip>
-                    <Button
-                      variant="contained"
-                      size="small"
-                      startIcon={<AdminPanelSettings />}
-                      onClick={() => { setAccessError(''); setAccessTarget(business); }}
-                      disabled={business.adminCount === 0}
-                      sx={{ color: 'primary.contrastText', fontWeight: 700, flexShrink: 0 }}
-                    >
-                      Access Admin
-                    </Button>
+                    {!business.deletedAt && (
+                      <Button
+                        variant="contained"
+                        size="small"
+                        startIcon={<AdminPanelSettings />}
+                        onClick={() => { setAccessError(''); setAccessTarget(business); }}
+                        disabled={business.adminCount === 0}
+                        sx={{ color: 'primary.contrastText', fontWeight: 700, flexShrink: 0 }}
+                      >
+                        Access Admin
+                      </Button>
+                    )}
                   </Box>
                 </Box>
               ))}
@@ -462,6 +507,39 @@ const SupportConsole = () => {
             sx={{ fontWeight: 700 }}
           >
             {freezing ? 'Please wait...' : freezeTarget?.frozen ? 'Unfreeze' : 'Freeze Account'}
+          </Button>
+        </DialogActions>
+      </Dialog>
+
+      <Dialog
+        open={Boolean(deleteTarget)}
+        onClose={() => !deleting && setDeleteTarget(null)}
+        maxWidth="xs"
+        fullWidth
+        PaperProps={{ sx: { position: 'relative', overflow: 'hidden' } }}
+      >
+        <LoadingOverlay open={deleting} absolute label={deleteTarget?.deletedAt ? 'Restoring…' : 'Deleting…'} />
+        <DialogTitle>{deleteTarget?.deletedAt ? 'Restore' : 'Delete'} {deleteTarget?.name}?</DialogTitle>
+        <DialogContent>
+          {deleteError && <Alert severity="error" sx={{ mb: 2 }}>{deleteError}</Alert>}
+          <Typography variant="body2" sx={{ color: 'text.secondary' }}>
+            {deleteTarget?.deletedAt ? (
+              <>This restores <strong>{deleteTarget?.name}</strong> (code {deleteTarget?.code}). Their admin and drivers can log in again.</>
+            ) : (
+              <>This archives <strong>{deleteTarget?.name}</strong> (code {deleteTarget?.code}). Every row stays in the database and can be restored from the <strong>Deleted</strong> tab. While archived, their admin and drivers cannot log in.</>
+            )}
+          </Typography>
+        </DialogContent>
+        <DialogActions>
+          <Button onClick={() => setDeleteTarget(null)} disabled={deleting}>Cancel</Button>
+          <Button
+            variant="contained"
+            onClick={handleConfirmDelete}
+            disabled={deleting}
+            color={deleteTarget?.deletedAt ? 'primary' : 'error'}
+            sx={{ fontWeight: 700 }}
+          >
+            {deleting ? 'Please wait...' : deleteTarget?.deletedAt ? 'Restore' : 'Delete'}
           </Button>
         </DialogActions>
       </Dialog>
