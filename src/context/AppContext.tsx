@@ -20,6 +20,7 @@ import type {
   TripInput,
   Vehicle,
   VehicleDocument,
+  TaxRate,
 } from '../types';
 import type { PaletteMode } from '@mui/material';
 import { enqueueTrip, generateClientRequestId, getQueueCount, getQueuedTrips, removeQueuedTrip } from '../utils/offlineQueue';
@@ -280,6 +281,10 @@ interface AppContextType {
   activeDocumentReminders: ActiveDocumentReminder[];
   snoozeDocumentReminder: (documentId: string, expiryDate: string) => void;
   dismissDocumentReminder: (documentId: string, expiryDate: string) => void;
+  taxRates: TaxRate[];
+  addTaxRate: (input: { name: string; percent: number; isActive?: boolean }) => Promise<TaxRate>;
+  updateTaxRate: (id: string, patch: { name?: string; percent?: number; isActive?: boolean }) => Promise<void>;
+  deleteTaxRate: (id: string) => Promise<void>;
 }
 
 const AppContext = createContext<AppContextType | undefined>(undefined);
@@ -358,6 +363,7 @@ export const AppProvider = ({ children }: AppProviderProps) => {
   const [bills, setBills] = useState<SavedBill[]>([]);
   const [vehicles, setVehicles] = useState<Vehicle[]>([]);
   const [tripEditRequests, setTripEditRequests] = useState<TripEditRequest[]>([]);
+  const [taxRates, setTaxRates] = useState<TaxRate[]>([]);
   const [docNotifPrefs, setDocNotifPrefs] = useState<Record<string, DocumentReminderPref>>(loadDocNotifPrefs);
 
   // ── Keep-alive: prevent Render free-tier sleep ────────────────────────
@@ -386,6 +392,7 @@ export const AppProvider = ({ children }: AppProviderProps) => {
     setBills([]);
     setVehicles([]);
     setTripEditRequests([]);
+    setTaxRates([]);
   }, []);
 
   // ── Data loading ───────────────────────────────────────────────────────
@@ -394,7 +401,7 @@ export const AppProvider = ({ children }: AppProviderProps) => {
     if (!token) return;
     setIsLoading(true);
     try {
-      const [customersResp, tripsResp, brandingResp, driversResp, billsResp, vehiclesResp, editRequestsResp] = await Promise.all([
+      const [customersResp, tripsResp, brandingResp, driversResp, billsResp, vehiclesResp, editRequestsResp, taxRatesResp] = await Promise.all([
         apiRequest<{ customers: Customer[] }>('/api/customers'),
         apiRequest<{ trips: Trip[] }>('/api/trips'),
         apiRequest<{ branding: Branding }>('/api/branding').catch(() => null),
@@ -402,6 +409,7 @@ export const AppProvider = ({ children }: AppProviderProps) => {
         apiRequest<{ bills: SavedBill[] }>('/api/bills').catch(() => null),
         apiRequest<{ vehicles: Vehicle[] }>('/api/vehicles').catch(() => null),
         apiRequest<{ requests: TripEditRequest[] }>('/api/trip-edit-requests').catch(() => null),
+        apiRequest<{ taxRates: TaxRate[] }>('/api/tax-rates').catch(() => null),
       ]);
       // Demo mode overlays per-customer reminder prefs saved in localStorage so the Activity
       // tab can be driven without the backend reminder migration being deployed. In production
@@ -416,6 +424,7 @@ export const AppProvider = ({ children }: AppProviderProps) => {
       if (billsResp) setBills(billsResp.bills);
       if (vehiclesResp) setVehicles(vehiclesResp.vehicles);
       if (editRequestsResp) setTripEditRequests(editRequestsResp.requests);
+      if (taxRatesResp) setTaxRates(taxRatesResp.taxRates);
       // Demo mode only: sweep every customer through the local scheduler so trip/bill/advance
       // changes made anywhere in the app keep nextRemindedAt in sync. The real backend runs the
       // equivalent sweep via its onDuesChanged hooks already (see repositories).
@@ -1236,6 +1245,26 @@ export const AppProvider = ({ children }: AppProviderProps) => {
     });
   };
 
+  // ── Tax rates (GST presets) ─────────────────────────────────────────────
+  const addTaxRate = async (input: { name: string; percent: number; isActive?: boolean }): Promise<TaxRate> => {
+    const response = await apiRequest<{ taxRate: TaxRate }>('/api/tax-rates', { method: 'POST', body: input });
+    setTaxRates(prev => [...prev, response.taxRate]);
+    return response.taxRate;
+  };
+
+  const updateTaxRate = async (
+    id: string,
+    patch: { name?: string; percent?: number; isActive?: boolean },
+  ): Promise<void> => {
+    const response = await apiRequest<{ taxRate: TaxRate }>(`/api/tax-rates/${id}`, { method: 'PATCH', body: patch });
+    setTaxRates(prev => prev.map(t => (t.id === id ? response.taxRate : t)));
+  };
+
+  const deleteTaxRate = async (id: string): Promise<void> => {
+    await apiRequest<{ ok: boolean }>(`/api/tax-rates/${id}`, { method: 'DELETE' });
+    setTaxRates(prev => prev.filter(t => t.id !== id));
+  };
+
   // ── Notifications ───────────────────────────────────────────────────────
   const sendBillEmail = async (to: string, subject: string, text: string) => {
     await apiRequest<{ ok: boolean }>('/api/notify/email', {
@@ -1305,6 +1334,7 @@ export const AppProvider = ({ children }: AppProviderProps) => {
         addVehicleMaintenance, deleteVehicleMaintenance,
         addVehicleDocument, updateVehicleDocument, deleteVehicleDocument,
         activeDocumentReminders, snoozeDocumentReminder, dismissDocumentReminder,
+        taxRates, addTaxRate, updateTaxRate, deleteTaxRate,
         serverUrl, saveServerUrl,
         themeMode, toggleThemeMode,
         login, signup, logout,

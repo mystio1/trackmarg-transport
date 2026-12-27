@@ -50,6 +50,7 @@ const Sidebar = ({ mobileOpen, handleDrawerToggle }: SidebarProps) => {
           },
           { text: 'Reminder Activity', icon: <Sms />, path: '/reminders' },
           { text: 'Bill Branding & Settings', icon: <Settings />, path: '/settings' },
+          { text: 'GST Tax Rates', icon: <ReceiptLong />, path: '/settings/tax-rates' },
         ]
       : [
           { text: 'My Trips', icon: <Dashboard />, path: '/' },

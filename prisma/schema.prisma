@@ -90,6 +90,7 @@ model Group {
   reminderSettings            ReminderSettings?
   reminderLogs                ReminderLog[]
   systemEvents                SystemEvent[]
+  taxRates                    TaxRate[]
 }
 
 model Branding {
@@ -599,4 +600,19 @@ model SystemEvent {
 
   @@index([groupId, createdAt])
   @@index([groupId, level])
+}
+
+// Admin-managed catalog of GST rate presets (e.g. "GST 5%", "GST 18%", "Exempt").
+// Drives the dropdown on GST bill forms — no change to existing per-bill gstPercent math.
+model TaxRate {
+  id        String   @id @default(cuid())
+  groupId   String
+  group     Group    @relation(fields: [groupId], references: [id], onDelete: Cascade)
+  name      String
+  percent   Decimal  @default(0) @db.Decimal(5, 2)
+  isActive  Boolean  @default(true)
+  createdAt DateTime @default(now())
+
+  @@unique([groupId, name])
+  @@index([groupId, isActive])
 }

@@ -15,6 +15,7 @@ import { tripEditRequestsRouter } from './tripEditRequests.routes.js';
 import { vehiclesRouter } from './vehicles.routes.js';
 import { remindersRouter } from './reminders.routes.js';
 import { remindersWebhookRouter } from './remindersWebhook.routes.js';
+import { taxRatesRouter } from './taxRates.routes.js';
 import { requireAuth, blockIfFrozen } from '../middleware/auth.js';
 import { notFound } from '../middleware/errorHandler.js';
 import { checkDbBreaker } from '../middleware/dbCircuitBreaker.js';
@@ -51,5 +52,6 @@ apiRouter.use('/trips', tripsRouter);
 apiRouter.use('/trip-edit-requests', tripEditRequestsRouter);
 apiRouter.use('/vehicles', vehiclesRouter);
 apiRouter.use('/reminders', remindersRouter);
+apiRouter.use('/tax-rates', taxRatesRouter);
 
 apiRouter.use(notFound);

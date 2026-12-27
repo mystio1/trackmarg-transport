@@ -34,6 +34,7 @@ import {
   List,
   ListItem,
   ListItemText,
+  Autocomplete,
 } from '@mui/material';
 import type { SelectChangeEvent } from '@mui/material';
 import { alpha } from '@mui/material/styles';
@@ -92,7 +93,7 @@ const CustomerDetails = () => {
     customers, getCustomerTrips, updateTripPaymentStatus, isLoading,
     branding, updateCustomer, getNextInvoiceNumber, sendBillEmail,
     addCustomerAdvance, deleteCustomerAdvance, permanentlyDeleteCustomerAdvance, mergeCustomer, saveBill,
-    checkBillGenerationLimit,
+    checkBillGenerationLimit, taxRates,
   } = useAppContext();
   const toast = useToast();
   const [refreshTrigger, setRefreshTrigger] = useState(0);
@@ -1739,15 +1740,36 @@ ${branding?.footerNote || 'Thank you for your business!'}`;
 
             {billTypeChoice === 'gst' && (
               <>
-                <TextField
-                  label="GST Percentage"
-                  type="number"
+                <Autocomplete
+                  freeSolo
+                  autoHighlight
+                  options={taxRates.filter(t => t.isActive)}
+                  getOptionLabel={option => typeof option === 'string' ? option : `${option.name} — ${option.percent}%`}
                   value={gstPercent}
-                  onChange={e => setGstPercent(e.target.value)}
-                  fullWidth
-                  autoFocus
-                  InputProps={{ endAdornment: <InputAdornment position="end">%</InputAdornment> }}
-                  placeholder="e.g. 18"
+                  onInputChange={(_, newValue) => {
+                    const stripped = String(newValue || '').replace(/[^\d.]/g, '');
+                    setGstPercent(stripped);
+                  }}
+                  onChange={(_, newValue) => {
+                    if (newValue && typeof newValue !== 'string') setGstPercent(String(newValue.percent));
+                  }}
+                  renderInput={params => (
+                    <TextField
+                      {...params}
+                      label="GST Percentage"
+                      autoFocus
+                      placeholder="Pick a preset or type a rate"
+                      InputProps={{
+                        ...params.InputProps,
+                        endAdornment: (
+                          <>
+                            <InputAdornment position="end">%</InputAdornment>
+                            {params.InputProps.endAdornment}
+                          </>
+                        ),
+                      }}
+                    />
+                  )}
                 />
                 <TextField
                   label="Bill Number"

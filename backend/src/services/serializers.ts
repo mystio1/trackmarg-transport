@@ -5,7 +5,7 @@
 import type {
   User, Group, Customer, AdvanceEntry, Trip, Bill, BillTripLine, Vehicle, VehicleDocument, VehicleMaintenance,
   TripEditRequest, DriverTransaction, DriverTransactionCategory, Prisma,
-  ReminderSettings, ReminderLog, SystemEvent,
+  ReminderSettings, ReminderLog, SystemEvent, TaxRate,
 } from '@prisma/client';
 
 function dec(value: Prisma.Decimal | number): number {
@@ -281,5 +281,15 @@ export function serializeTripEditRequest(request: TripEditRequest) {
     status: request.status,
     createdAt: request.createdAt.toISOString(),
     resolvedAt: iso(request.resolvedAt),
+  };
+}
+
+export function serializeTaxRate(tax: TaxRate) {
+  return {
+    id: tax.id,
+    name: tax.name,
+    percent: dec(tax.percent),
+    isActive: tax.isActive,
+    createdAt: tax.createdAt.toISOString(),
   };
 }

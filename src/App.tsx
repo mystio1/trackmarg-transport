@@ -16,6 +16,7 @@ import AdminTripApprovals from './pages/AdminTripApprovals';
 import DriverSubmitTrip from './pages/DriverSubmitTrip';
 import DriverTrips from './pages/DriverTrips';
 import BrandingSettings from './pages/BrandingSettings';
+import TaxRates from './pages/TaxRates';
 import DriverList from './pages/DriverList';
 import DriverDetails from './pages/DriverDetails';
 import AllTrips from './pages/AllTrips';
@@ -309,6 +310,7 @@ const ClientApp = () => {
                 <Route path="/document-reminders" element={<DocumentReminders />} />
                 <Route path="/reminders" element={<ReminderActivity />} />
                 <Route path="/settings" element={<BrandingSettings />} />
+                <Route path="/settings/tax-rates" element={<TaxRates />} />
                 {/* Unmatched paths (stale bookmark, driver-only route, typo) fall back home
                     instead of rendering a blank page. */}
                 <Route path="*" element={<Navigate to="/" replace />} />

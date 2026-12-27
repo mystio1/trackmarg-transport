@@ -391,6 +391,15 @@ export interface Vehicle {
   updatedAt?: string;
 }
 
+// Admin-managed catalog of GST rate presets. Drives the dropdown on GST bill forms.
+export interface TaxRate {
+  id: string;
+  name: string;
+  percent: number;
+  isActive: boolean;
+  createdAt?: string;
+}
+
 export type TripInput = Omit<Trip, 'id' | 'status'> & {
   status?: TripStatus;
 };
