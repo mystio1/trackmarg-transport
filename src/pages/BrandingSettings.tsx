@@ -18,6 +18,7 @@ import { processUpiQrImage } from '../utils/upiQrImage';
 import ImageCropDialog from '../components/ImageCropDialog';
 import LoadingOverlay from '../components/LoadingOverlay';
 import { useToast } from '../components/ToastProvider';
+import { BILL_THEMES, COLOR_PRESETS, ORIGINAL_LOOK, isValidHexColor, normalizeThemeId } from '../utils/billThemes';
 
 const EMPTY: Branding = {
   companyName: '', tagline: '', proprietorName: '', phone1: '', phone2: '', address: '',
@@ -26,6 +27,7 @@ const EMPTY: Branding = {
   upiQrImageDataUrl: '', upiQrShowOn: 'both',
   bankName: '', bankBranch: '', bankAccountNumber: '', bankIfsc: '',
   bankAccounts: [], publicServerUrl: '', nextInvoiceNumber: 1,
+  billThemeId: 'original', billThemeColor: '#1f4e8c',
 };
 
 type HeaderImageField = 'headerLeftImageDataUrl' | 'headerRightImageDataUrl';
@@ -515,6 +517,70 @@ const BrandingSettings = () => {
             />
           </Box>
         </Stack>
+      </Paper>
+
+      <Paper elevation={0} sx={{ p: 3, bgcolor: 'background.paper', border: `1px solid ${theme.palette.divider}` }}>
+        <Typography variant="h6" sx={{ color: 'text.primary', fontWeight: 700, mb: 1 }}>Bill Theme</Typography>
+        <Typography variant="body2" sx={{ color: 'text.secondary', mb: 2 }}>
+          Pick a layout style for printed bills. "Original Look" keeps your current design; other themes apply a different
+          look that uses the color below.
+        </Typography>
+        <Grid container spacing={2}>
+          <Grid item xs={12} sm={6}>
+            <FormControl fullWidth size="small">
+              <InputLabel>Theme Layout</InputLabel>
+              <Select
+                label="Theme Layout"
+                value={normalizeThemeId(form.billThemeId)}
+                onChange={(e: SelectChangeEvent) => update('billThemeId', e.target.value)}
+              >
+                <MenuItem value={ORIGINAL_LOOK}>
+                  <Box>
+                    <Typography variant="body2" sx={{ fontWeight: 600 }}>Original Look</Typography>
+                    <Typography variant="caption" sx={{ color: 'text.secondary' }}>
+                      Keep the current design (uses the two colors above).
+                    </Typography>
+                  </Box>
+                </MenuItem>
+                {BILL_THEMES.map(t => (
+                  <MenuItem key={t.id} value={t.id}>
+                    <Box>
+                      <Typography variant="body2" sx={{ fontWeight: 600 }}>{t.name}</Typography>
+                      <Typography variant="caption" sx={{ color: 'text.secondary' }}>{t.hint}</Typography>
+                    </Box>
+                  </MenuItem>
+                ))}
+              </Select>
+            </FormControl>
+          </Grid>
+          <Grid item xs={12} sm={6}>
+            <Typography variant="body2" sx={{ color: 'text.secondary', mb: 1 }}>Theme Color</Typography>
+            <Stack direction="row" spacing={1} alignItems="center" flexWrap="wrap" useFlexGap>
+              <input
+                type="color"
+                value={isValidHexColor(form.billThemeColor) ? form.billThemeColor : '#1f4e8c'}
+                onChange={e => update('billThemeColor', e.target.value)}
+                style={{ width: 56, height: 36, border: `1px solid ${theme.palette.divider}`, borderRadius: 6, background: 'none', cursor: 'pointer' }}
+              />
+              {COLOR_PRESETS.map(preset => (
+                <Box
+                  key={preset.value}
+                  onClick={() => update('billThemeColor', preset.value)}
+                  title={preset.name}
+                  sx={{
+                    width: 24, height: 24, borderRadius: '50%', cursor: 'pointer',
+                    background: preset.value,
+                    border: (form.billThemeColor || '').toLowerCase() === preset.value.toLowerCase()
+                      ? `2px solid ${theme.palette.text.primary}` : `1px solid ${theme.palette.divider}`,
+                  }}
+                />
+              ))}
+            </Stack>
+            <Typography variant="caption" sx={{ color: 'text.secondary', mt: 1, display: 'block' }}>
+              Applied to theme-styled bills (ignored for the Original Look).
+            </Typography>
+          </Grid>
+        </Grid>
       </Paper>
 
       <Paper elevation={0} sx={{ p: 3, bgcolor: 'background.paper', border: `1px solid ${theme.palette.divider}` }}>

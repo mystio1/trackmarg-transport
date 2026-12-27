@@ -33,6 +33,8 @@ export interface Branding {
   bankAccounts: BankAccount[];
   publicServerUrl: string;
   nextInvoiceNumber: number;
+  billThemeId: string;
+  billThemeColor: string;
 }
 
 export const DEFAULT_BRANDING: Branding = {
@@ -59,6 +61,8 @@ export const DEFAULT_BRANDING: Branding = {
   bankAccounts: [],
   publicServerUrl: '',
   nextInvoiceNumber: 1,
+  billThemeId: 'original',
+  billThemeColor: '#1f4e8c',
 };
 
 // Fields a driver's own UI needs (cosmetic) — bank details, phone numbers, address and GST are

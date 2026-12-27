@@ -343,6 +343,10 @@ export interface Branding {
   bankAccounts: BankAccount[];
   publicServerUrl: string;
   nextInvoiceNumber: number;
+  // Printed-bill theme — one of the ids in src/utils/billThemes.ts, or 'original' to keep the
+  // pre-theme layout. `billThemeColor` is the single hex colour the theme reads from.
+  billThemeId: string;
+  billThemeColor: string;
 }
 
 export interface CustomerWithBalance extends Customer {

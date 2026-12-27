@@ -6,6 +6,7 @@ const EDITABLE_FIELDS = [
   'gstNumber', 'footerNote', 'primaryColor', 'accentColor', 'logoDataUrl', 'signatureDataUrl',
   'headerLeftImageDataUrl', 'headerRightImageDataUrl', 'upiQrImageDataUrl', 'upiQrShowOn',
   'bankName', 'bankBranch', 'bankAccountNumber', 'bankIfsc', 'publicServerUrl',
+  'billThemeId', 'billThemeColor',
 ] as const;
 
 // Assembles the API-facing Branding shape from the Branding row + BankAccount rows + the
@@ -46,6 +47,8 @@ export async function get(groupId: string, client: DbClient = prisma): Promise<B
     })),
     publicServerUrl: b.publicServerUrl,
     nextInvoiceNumber: group.nextInvoiceNumber,
+    billThemeId: b.billThemeId,
+    billThemeColor: b.billThemeColor,
   };
 }
 

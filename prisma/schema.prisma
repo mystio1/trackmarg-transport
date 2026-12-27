@@ -121,6 +121,11 @@ model Branding {
   bankAccountNumber String  @default("")
   bankIfsc          String  @default("")
   publicServerUrl   String  @default("")
+  // Bill theme — one of the ids in src/utils/billThemes.ts (or 'original' to keep the pre-theme
+  // layout). `billThemeColor` is the single colour the theme reads from; the earlier
+  // primaryColor/accentColor stay for backward compatibility with the original layout.
+  billThemeId       String  @default("original")
+  billThemeColor    String  @default("#1f4e8c")
 }
 
 model BankAccount {

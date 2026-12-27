@@ -69,6 +69,7 @@ import LoadingOverlay from '../components/LoadingOverlay';
 import { renderBillNodeToA4Pdf } from '../utils/billPdf';
 import { shouldShowUpiQr } from '../utils/upiQrImage';
 import { findSimilarName } from '../utils/similarity';
+import { readBillTheme, resolveBillThemeStyles } from '../utils/billThemes';
 import { useFitPreviewToViewport } from '../hooks/useFitPreviewToViewport';
 
 // `Date.toISOString()` converts to UTC first, so late-evening local time (e.g. IST, UTC+5:30)
@@ -662,9 +663,17 @@ ${branding?.footerNote || 'Thank you for your business!'}`;
     const ifscToPrint = ifscCode.trim();
 
     // Brand theme — set by the admin under Bill Branding & Settings (falls back to a default
-    // navy/gold look if the admin hasn't customized it yet).
-    const primaryColor = branding?.primaryColor || '#0B2B5E';
-    const accentColor = branding?.accentColor || '#F0B90B';
+    // navy/gold look if the admin hasn't customized it yet). If the admin has picked one of the
+    // themes in src/utils/billThemes.ts, the resolved colour and extra CSS from that theme
+    // override the base palette — still with the same HTML structure, so a no-theme bill prints
+    // identically to the pre-theme layout.
+    const themeChoice = readBillTheme(branding ?? null);
+    const themeStyles = resolveBillThemeStyles(themeChoice.themeId, themeChoice.color, {
+      primaryColor: branding?.primaryColor || '#0B2B5E',
+      accentColor: branding?.accentColor || '#F0B90B',
+    });
+    const primaryColor = themeStyles.primaryColor;
+    const accentColor = themeStyles.accentColor;
     const companyName = (branding?.companyName || 'Transport Manager').toUpperCase();
     const tagline = branding?.tagline || 'Transport & Logistics Solutions';
     const proprietorLine = branding?.proprietorName ? `Prop.: ${branding.proprietorName}` : '';
@@ -804,9 +813,9 @@ ${branding?.footerNote || 'Thank you for your business!'}`;
 <head>
   <meta charset="UTF-8"/>
   <title>${printValue(docTitle)} - ${printValue(customer.name)}</title>
-  <style>${css}</style>
+  <style>${css}${themeStyles.extraCss}</style>
 </head>
-<body>
+<body data-theme="${themeStyles.bodyAttr}">
 <div class="page">
   <div class="accent-bar"></div>
   <div class="header">
